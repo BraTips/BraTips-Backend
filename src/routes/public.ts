@@ -242,6 +242,12 @@ publicRouter.get("/predictions", optionalAuth, async(req:AuthRequest,res,next)=>
     const periodMatches=await Match.find({kickoff:{$gte:periodStart,$lt:periodEnd}}).select('_id').lean();
     filter.matchId={$in:periodMatches.map((m:any)=>m._id)};
   }
+  if(typeof req.query.from==='string' || typeof req.query.to==='string'){
+    const matchDate:any={};
+    if(typeof req.query.from==='string'){const d=new Date(req.query.from);if(!Number.isNaN(d.getTime())){d.setUTCHours(0,0,0,0);matchDate.$gte=d;}}
+    if(typeof req.query.to==='string'){const d=new Date(req.query.to);if(!Number.isNaN(d.getTime())){d.setUTCHours(23,59,59,999);matchDate.$lte=d;}}
+    if(Object.keys(matchDate).length){const ids=await Match.find({kickoff:matchDate}).select('_id').lean();filter.matchId={$in:ids.map((m:any)=>m._id)};}
+  }
   if(String(req.query.tipster||'')==='true') filter.tipsterId={$exists:true,$ne:null};
   if(String(req.query.upcoming||'')==='true'){
     const upcomingMatches=await Match.find({status:'scheduled',kickoff:{$gt:new Date()}}).select('_id').lean();
@@ -255,7 +261,10 @@ publicRouter.get("/predictions", optionalAuth, async(req:AuthRequest,res,next)=>
       'btts':'Both Teams To Score','btts-no':'BTTS - No','corners':'Corners'
     };
     const target=marketMap[market];
-    if(target) filter.prediction=market==='corners'?{$regex:'corner',$options:'i'}:target;
+    if(market==='corners') filter.prediction={$regex:'corner',$options:'i'};
+    else if(market==='btts') filter.prediction={$regex:'btts|both teams.*score',$options:'i'};
+    else if(market==='btts-no') filter.prediction={$regex:'btts.*no',$options:'i'};
+    else if(target) filter.prediction=target;
   }
   if(search)filter.$or=[{fixture:{$regex:search,$options:'i'}},{league:{$regex:search,$options:'i'}},{prediction:{$regex:search,$options:'i'}}];
   const premium=Boolean(req.user && await Subscription.exists({userId:req.user.id,plan:'premium',status:{$in:['active','trialing']}}));

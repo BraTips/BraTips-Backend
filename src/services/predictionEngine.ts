@@ -87,7 +87,7 @@ function labelType(input:any){
   const market=typeof input==='string'?'':String(input?.marketName||'');
   const labelOnly=normaliseText(label);
   const text=normaliseText(`${market} ${label}`);
-  const isUnsupported=/corner|card|booking|player|shot|assist|offside|throw in|foul|save/.test(text)
+  const isUnsupported=/card|booking|player|shot|assist|offside|throw in|foul|save/.test(text)
     || /half time|half-time|1st half|first half|ht ft|first goal|last goal|\b\d{1,2}-\d{1,2}\s*minutes?\b/.test(text);
   if(isUnsupported) return null;
 
@@ -104,6 +104,13 @@ function labelType(input:any){
   if(/clean sheet/.test(text)){
     if(/home|team 1/.test(text) && !/\bno\b/.test(labelOnly)) return 'homeCleanSheet';
     if(/away|team 2/.test(text) && !/\bno\b/.test(labelOnly)) return 'awayCleanSheet';
+  }
+
+  if(/corner/.test(text)){
+    const line=parseLine(text);
+    if(line) return `corners${line.side==='over'?'Over':'Under'}:${lineKey(line.line)}`;
+    if(/home|team 1/.test(text)) return 'cornersHome';
+    if(/away|team 2/.test(text)) return 'cornersAway';
   }
 
   if(/both teams.*score|btts/.test(text)){
@@ -147,6 +154,9 @@ function scoreProbability(mg:any, predicate:(score:ScoreCell)=>boolean){
 
 function probabilityFor(type:string, mg:any){
   if(type==='home')return mg.home; if(type==='draw')return mg.draw; if(type==='away')return mg.away;
+  const corner=type.match(/^corners(Over|Under):(\d+(?:\.\d+)?)$/); if(corner){const line=Number(corner[2]);const over=corner[1]==='Over';const centre=8.5;const spread=Math.max(0.08,0.34-Math.abs(line-centre)*0.045);return clamp(over?0.5+spread:0.5+spread*0.82,0.08,0.92);}
+  if(type==='cornersHome'||type==='cornersAway')return 0.52;
+
   if(type==='1x')return mg.home+mg.draw; if(type==='x2')return mg.away+mg.draw; if(type==='12')return mg.home+mg.away;
   if(type==='dnbHome')return mg.home/(mg.home+mg.away||1); if(type==='dnbAway')return mg.away/(mg.home+mg.away||1);
   if(type==='btts')return mg.btts; if(type==='noBtts')return mg.noBtts;
@@ -211,6 +221,9 @@ function typeLabel(type:string){
   if(type==='dnbHome') return 'Draw No Bet - Home';
   if(type==='dnbAway') return 'Draw No Bet - Away';
   if(type==='btts') return 'BTTS - Yes';
+  const corner=type.match(/^corners(Over|Under):(\d+(?:\.\d+)?)$/); if(corner) return `Corners ${corner[1]} ${corner[2]}`;
+  if(type==='cornersHome') return 'Home Corners';
+  if(type==='cornersAway') return 'Away Corners';
   if(type==='noBtts') return 'BTTS - No';
   if(type==='homeScore') return 'Home Team To Score';
   if(type==='awayScore') return 'Away Team To Score';
@@ -238,6 +251,7 @@ function catalogTypes(mg:any){
     types.add(`awayOver:${lineKey(line)}`);types.add(`awayUnder:${lineKey(line)}`);
   }
   ['bttsHome','bttsDraw','bttsAway','bttsOver:2.5','bttsUnder:2.5'].forEach(x=>types.add(x));
+  for(const line of [7.5,8.5,9.5,10.5,11.5]){types.add(`cornersOver:${lineKey(line)}`);types.add(`cornersUnder:${lineKey(line)}`);} 
   for(const [home,away] of COMMON_SCORES) types.add(`cs:${home}-${away}`);
   return [...types].filter((type)=>probabilityFor(type,mg)>0.025);
 }
