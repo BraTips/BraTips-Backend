@@ -60,7 +60,8 @@ import { SubscriptionRevenue } from '../models/SubscriptionRevenue';
 import { RewardSettings } from '../models/RewardSettings';
 import { BetOfDay } from '../models/BetOfDay';
 import { calculateRewardPeriod, approveReward, makeRewardAvailable, settleWithdrawal, settlePredictionRewards, getRewardSettings, getTipsterWalletIntegrity } from '../services/rewardService';
-import { generateBetOfDay } from '../services/aiBetService';
+import { generateBetOfDay, generateAccumulator, generateAllAccumulators } from '../services/aiBetService';
+import { DailyAccumulator } from '../models/DailyAccumulator';
 import { generateDailyPredictions, generateWeeklyPredictions } from '../services/predictionEngine';
 
 const rewardAllocationBody=z.object({poolPercent:z.coerce.number().min(0).max(100),platformPercent:z.coerce.number().min(0).max(100)}).refine(x=>x.platformPercent+x.poolPercent===100,{message:'Shares must total 100%'});
@@ -148,6 +149,9 @@ adminRouter.post('/prediction-engine/generate',async(req,res,next)=>{try{const d
 adminRouter.post('/prediction-engine/generate-range',async(req,res,next)=>{try{const startDate=typeof req.body?.startDate==='string'?req.body.startDate:'';const endDate=typeof req.body?.endDate==='string'?req.body.endDate:startDate;if(!startDate)return res.status(400).json({message:'startDate is required'});const job=await startPredictionGeneration(startDate,endDate);res.status(202).json({data:{job,accepted:true,message:'Prediction generation started. No kickoff wait is required.'}});}catch(e){next(e)}});
 const betStatus=z.object({status:z.enum(['draft','approved','published','won','lost','void']),prediction:z.string().min(1).optional(),confidence:z.coerce.number().min(0).max(100).optional(),risk:z.string().max(50).optional(),analysis:z.string().max(3000).optional()});
 adminRouter.patch('/bet-of-day/:id',async(req,res,next)=>{try{const item=await BetOfDay.findByIdAndUpdate(req.params.id,betStatus.parse(req.body),{new:true});if(!item)return res.status(404).json({message:'Bet of the Day not found'});res.json({data:item});}catch(e){next(e)}});
+adminRouter.get('/accumulators',async(req,res,next)=>{try{const date=typeof req.query.date==='string'?req.query.date:new Date().toISOString().slice(0,10);const selectionCount=Number(req.query.selectionCount)||undefined;const filter:any={date,status:{$in:['draft','published','won','lost','void']}};if(selectionCount)filter.selectionCount=Math.min(Math.max(Math.floor(selectionCount),1),10);const data=await DailyAccumulator.find(filter).populate({path:'legs.matchId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({selectionCount:1});res.json({data});}catch(e){next(e)}});
+adminRouter.post('/accumulators/generate',async(req,res,next)=>{try{const date=typeof req.body?.date==='string'?req.body.date:new Date().toISOString().slice(0,10);const selectionCount=Math.min(Math.max(Math.floor(Number(req.body?.selectionCount)||5),1),10);res.json({data:await generateAccumulator(date,selectionCount)});}catch(e){next(e)}});
+adminRouter.post('/accumulators/generate-all',async(req,res,next)=>{try{const date=typeof req.body?.date==='string'?req.body.date:new Date().toISOString().slice(0,10);res.json({data:await generateAllAccumulators(date)});}catch(e){next(e)}});
 
 
 adminRouter.get('/email-settings',async(_req,res,next)=>{try{res.json({data:await getEmailSettings()});}catch(e){next(e)}});

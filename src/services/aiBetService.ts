@@ -328,7 +328,7 @@ function buildAiCandidates(matches: any[], optionsByMatch: Map<string, MarketOpt
   });
 }
 
-async function openAISelect(candidates: any[]) {
+async function openAISelect(candidates: any[], count = 2, mode: 'bet_of_day' | 'accumulator' = 'bet_of_day') {
   const key = env.OPENAI_API_KEY;
   if (!key) return null;
   const model = env.OPENAI_MODEL;
@@ -340,14 +340,14 @@ async function openAISelect(candidates: any[]) {
       input: [
         {
           role: 'system',
-          content: 'Select exactly 2 upcoming football matches for an admin Bet of the Day. Do not call anything guaranteed or safe. Consider all available market families: 1X2 result, draw no bet, total goals, BTTS, team goals, clean sheets, and double chance. Double chance is one option, not the default. When a candidate has availableMarkets, the prediction MUST exactly match one availableMarkets.prediction value for that match. Pick two different matches and avoid repeating the same market family when a credible alternative is available. Return strict JSON object with picks containing matchId, prediction, confidence, risk, analysis.'
+          content: mode === 'accumulator' ? `Select exactly ${count} different upcoming football matches for a daily football accumulator. Do not call anything guaranteed or safe. Prefer selections with stronger model confidence, sensible odds and lower variance. Consider 1X2 result, draw no bet, total goals, BTTS, team goals, clean sheets, and double chance. Double chance is one option, not the default. When a candidate has availableMarkets, the prediction MUST exactly match one availableMarkets.prediction value for that match. Never select the same match twice. Diversify market families when a credible alternative exists. Return strict JSON object with picks containing matchId, prediction, confidence, risk, analysis.` : 'Select exactly 2 upcoming football matches for an admin Bet of the Day. Do not call anything guaranteed or safe. Consider all available market families: 1X2 result, draw no bet, total goals, BTTS, team goals, clean sheets, and double chance. Double chance is one option, not the default. When a candidate has availableMarkets, the prediction MUST exactly match one availableMarkets.prediction value for that match. Pick two different matches and avoid repeating the same market family when a credible alternative is available. Return strict JSON object with picks containing matchId, prediction, confidence, risk, analysis.'
         },
         { role: 'user', content: JSON.stringify(candidates) }
       ],
       text: {
         format: {
           type: 'json_schema',
-          name: 'bet_of_day',
+          name: mode === 'accumulator' ? 'daily_accumulator' : 'bet_of_day',
           schema: {
             type: 'object',
             properties: {
@@ -365,8 +365,8 @@ async function openAISelect(candidates: any[]) {
                   required: ['matchId', 'prediction', 'confidence', 'risk', 'analysis'],
                   additionalProperties: false
                 },
-                minItems: 2,
-                maxItems: 2
+                minItems: count,
+                maxItems: count
               }
             },
             required: ['picks'],
@@ -554,4 +554,82 @@ export async function generateBetOfDay(date = new Date().toISOString().slice(0, 
     }));
   }
   return docs;
+}
+
+
+export async function generateAccumulator(date = new Date().toISOString().slice(0, 10), selectionCount = 5) {
+  const count = Math.min(Math.max(Math.floor(Number(selectionCount) || 5), 1), 10);
+  const from = new Date(`${date}T00:00:00.000Z`);
+  const to = new Date(`${date}T23:59:59.999Z`);
+  const matches = await Match.find({ kickoff: { $gte: from, $lte: to }, status: 'scheduled' })
+    .sort({ kickoff: 1 })
+    .limit(60)
+    .populate('homeTeamId', 'name shortName')
+    .populate('awayTeamId', 'name shortName')
+    .populate('leagueId', 'name')
+    .lean();
+  if (matches.length < count) throw new Error(`At least ${count} upcoming matches are required`);
+
+  const optionsByMatch = await loadMarketOptions(matches, date);
+  const candidates = buildAiCandidates(matches, optionsByMatch);
+  let aiPicks: MarketOption[] = [];
+  let model = 'heuristic';
+  try {
+    const raw = await openAISelect(candidates, count, 'accumulator');
+    aiPicks = normalizeAiPicks(raw, matches, optionsByMatch, date);
+    if (aiPicks.length) model = env.OPENAI_MODEL;
+  } catch (e) {
+    console.warn('Daily accumulator AI fallback:', e);
+  }
+
+  const all = allOptions(matches, optionsByMatch, date);
+  const picks: MarketOption[] = [];
+  const usedMatches = new Set<string>();
+  const usedFamilies = new Set<MarketFamily>();
+
+  // Preserve AI selections first, then fill from the scored market pool.
+  for (const pick of aiPicks.sort((a, b) => b.score - a.score)) {
+    if (picks.length >= count || usedMatches.has(pick.matchId)) continue;
+    picks.push(pick); usedMatches.add(pick.matchId); usedFamilies.add(pick.family);
+  }
+  for (const candidate of all) {
+    if (picks.length >= count || usedMatches.has(candidate.matchId)) continue;
+    const alternativeFamilyExists = all.some(o => !usedMatches.has(o.matchId) && !usedFamilies.has(o.family));
+    if (usedFamilies.has(candidate.family) && alternativeFamilyExists) continue;
+    picks.push(candidate); usedMatches.add(candidate.matchId); usedFamilies.add(candidate.family);
+  }
+  for (const candidate of all) {
+    if (picks.length >= count || usedMatches.has(candidate.matchId)) continue;
+    picks.push(candidate); usedMatches.add(candidate.matchId); usedFamilies.add(candidate.family);
+  }
+
+  if (picks.length < count) throw new Error(`Unable to build a ${count}-selection accumulator`);
+  if (aiPicks.length && picks.some(p => !aiPicks.some(a => a.matchId === p.matchId && a.prediction === p.prediction))) model = `${model}+heuristic`;
+
+  const legs = picks.slice(0, count).map(pick => ({
+    matchId: pick.matchId,
+    prediction: pick.prediction,
+    odds: pick.odds,
+    confidence: pick.confidence,
+    risk: pick.risk,
+    analysis: pick.analysis
+  }));
+  const combinedOdds = round(legs.reduce((total, leg) => total * (Number(leg.odds) > 0 ? Number(leg.odds) : 1), 1), 2);
+  const averageConfidence = round(legs.reduce((total, leg) => total + Number(leg.confidence || 0), 0) / legs.length, 1);
+  const highRisk = legs.filter(l => l.risk === 'high').length;
+  const mediumRisk = legs.filter(l => l.risk === 'medium').length;
+  const risk = highRisk > 0 ? 'high' : mediumRisk >= Math.ceil(legs.length / 2) ? 'medium' : 'low';
+
+  const { DailyAccumulator } = await import('../models/DailyAccumulator');
+  await DailyAccumulator.deleteMany({ date, selectionCount: count, status: { $in: ['draft', 'published'] } });
+  return DailyAccumulator.create({ date, selectionCount: count, legs, combinedOdds, averageConfidence, risk, model, status: 'published' });
+}
+
+export async function generateAllAccumulators(date = new Date().toISOString().slice(0, 10)) {
+  const results: any[] = [];
+  for (let count = 1; count <= 10; count++) {
+    try { results.push(await generateAccumulator(date, count)); }
+    catch (e) { if (count === 1) throw e; console.warn(`Accumulator ${count}-selection generation skipped:`, e); }
+  }
+  return results;
 }

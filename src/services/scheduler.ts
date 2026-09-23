@@ -1,6 +1,6 @@
 import { fetchLiveFootball, fetchFixtures, fetchFixturesBetween, syncFixtures, syncLiveFixtures, syncUpcomingOdds } from './providerService';
 import { SyncJob } from '../models/SyncJob';
-import { generateBetOfDay } from './aiBetService';
+import { generateBetOfDay, generateAllAccumulators } from './aiBetService';
 import { generateDailyPredictions, generateWeeklyPredictions } from './predictionEngine';
 import { settleFinishedResults } from './resultService';
 import { calculateRewardPeriod, currentMonthKey } from './rewardService';
@@ -89,6 +89,7 @@ export async function runWeeklySync(startDate?: string){
     const weekly=await generateWeeklyPredictions(weekStart);
     const daily=await generateDailyPredictions(weekStart);
     await generateBetOfDay(weekStart).catch(e=>console.error('Weekly Bet of the Day generation failed',e));
+    await generateAllAccumulators(weekStart).catch(e=>console.error('Weekly accumulator generation failed',e));
     job.status='success';job.fetched=fetched;job.upserted=upserted;job.finishedAt=new Date();await job.save();
     console.log(`Weekly sync complete for ${weekStart}: ${fetched} fixtures, ${upserted} saved, ${weekly.created ?? 0} weekly predictions, ${daily.created ?? 0} daily predictions.`);
     return job;
@@ -200,6 +201,8 @@ export function startScheduler(){
     await syncUpcomingOdds();
     await generateDailyPredictions(today);
     await generateWeeklyPredictions(today);
+    await generateBetOfDay(today).catch(e=>console.error('Startup Bet of the Day generation failed',e));
+    await generateAllAccumulators(today).catch(e=>console.error('Startup accumulator generation failed',e));
   }catch(e){console.error('Prediction engine warmup failed',e)}})();
   void syncRecentHistory();
 
@@ -213,7 +216,7 @@ export function startScheduler(){
   };
   scheduleWeekly();
 
-  const scheduleDaily=()=>{setTimeout(async()=>{const date=isoDate(new Date());try{await runSync('daily',date);await syncDateSafe(shiftDate(2));await syncDateSafe(shiftDate(3));await syncDateSafe(shiftDate(4));await syncDateSafe(shiftDate(5));await syncDateSafe(shiftDate(6));await syncDateSafe(shiftDate(7));await syncUpcomingOdds();await generateDailyPredictions(date);await generateWeeklyPredictions(date);await generateBetOfDay(date);if(new Date().getUTCDate()===1) await calculatePreviousMonthRewards();}catch(e){console.error('Daily scheduler failed',e);}finally{scheduleDaily();}},msUntilNext(2,0));};
+  const scheduleDaily=()=>{setTimeout(async()=>{const date=isoDate(new Date());try{await runSync('daily',date);await syncDateSafe(shiftDate(2));await syncDateSafe(shiftDate(3));await syncDateSafe(shiftDate(4));await syncDateSafe(shiftDate(5));await syncDateSafe(shiftDate(6));await syncDateSafe(shiftDate(7));await syncUpcomingOdds();await generateDailyPredictions(date);await generateWeeklyPredictions(date);await generateBetOfDay(date);await generateAllAccumulators(date);if(new Date().getUTCDate()===1) await calculatePreviousMonthRewards();}catch(e){console.error('Daily scheduler failed',e);}finally{scheduleDaily();}},msUntilNext(2,0));};
   scheduleDaily();
 
   const fixtureRefresh=async()=>{try{await syncCoreDates();}catch(e){console.error('Core fixture refresh failed',e)}finally{setTimeout(fixtureRefresh,10*60*1000);}};

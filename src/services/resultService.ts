@@ -1,6 +1,7 @@
 import { Match } from '../models/Match';
 import { Prediction } from '../models/Prediction';
 import { BetOfDay } from '../models/BetOfDay';
+import { DailyAccumulator } from '../models/DailyAccumulator';
 import { UserPick } from '../models/UserPick';
 import { TipsterFollow } from '../models/TipsterFollow';
 import { notifyMany } from './notificationService';
@@ -70,14 +71,38 @@ async function settlePrediction(p:any, status:Exclude<Evaluation,null>){
 
 async function settleBetOfDay(item:any, status:Exclude<Evaluation,null>){ item.status=status; item.result=status; await item.save(); }
 
+async function settleAccumulatorForMatch(match:any){
+  const accumulators=await DailyAccumulator.find({'legs.matchId':match._id,status:'published'});
+  let settled=0;
+  for(const acc of accumulators){
+    let changed=false;
+    for(const leg of acc.legs){
+      if(String(leg.matchId)!==String(match._id) || leg.result) continue;
+      const result=evaluateMarket(leg.prediction,match);
+      if(result){ leg.result=result; changed=true; }
+    }
+    if(!changed) continue;
+    const results=acc.legs.map((leg:any)=>leg.result);
+    if(results.includes('lost')) { acc.status='lost'; acc.result='lost'; }
+    else if(results.every((r:any)=>r==='won' || r==='void')) {
+      const hasWon=results.some((r:any)=>r==='won');
+      acc.status=hasWon?'won':'void'; acc.result=acc.status;
+    }
+    await acc.save();
+    settled++;
+  }
+  return settled;
+}
+
 export async function settleFinishedResults(){
   const matches=await Match.find({status:'finished'}).sort({updatedAt:-1}).limit(500);
-  let predictions=0,bets=0;
+  let predictions=0,bets=0,accumulators=0;
   for(const match of matches){
     const ps=await Prediction.find({matchId:match._id,status:'published'});
     for(const p of ps){ const result=evaluateMarket(p.prediction,match); if(result) { await settlePrediction(p,result); predictions++; } }
     const bod=await BetOfDay.find({matchId:match._id,status:'published'});
     for(const b of bod){ const result=evaluateMarket(b.prediction,match); if(result){await settleBetOfDay(b,result);bets++;} }
+    accumulators += await settleAccumulatorForMatch(match);
   }
-  return {predictions,bets};
+  return {predictions,bets,accumulators};
 }
