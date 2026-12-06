@@ -24,8 +24,14 @@ const round = (v: number, d = 2) => Number(v.toFixed(d));
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
+/** Accepts a full URL or a bare host:port (Render private network gives the latter). */
+export function engineBaseUrl(raw = env.SPORTS_ENGINE_URL) {
+  const u = raw.trim().replace(/\/+$/, '');
+  return /^https?:\/\//i.test(u) ? u : `http://${u}`;
+}
+
 async function engine(path: string, timeoutMs = 120000) {
-  const r = await fetch(`${env.SPORTS_ENGINE_URL}${path}`, {
+  const r = await fetch(`${engineBaseUrl()}${path}`, {
     headers: { Accept: 'application/json', ...(env.SPORTS_ENGINE_TOKEN ? { 'x-engine-token': env.SPORTS_ENGINE_TOKEN } : {}) },
     signal: AbortSignal.timeout(timeoutMs)
   });
@@ -35,8 +41,8 @@ async function engine(path: string, timeoutMs = 120000) {
 }
 
 export async function engineHealth() {
-  try { return { ok: true, url: env.SPORTS_ENGINE_URL, ...(await engine('/health', 10000)) }; }
-  catch (e: any) { return { ok: false, url: env.SPORTS_ENGINE_URL, error: String(e?.message || e) }; }
+  try { return { ok: true, url: engineBaseUrl(), ...(await engine('/health', 10000)) }; }
+  catch (e: any) { return { ok: false, url: engineBaseUrl(), error: String(e?.message || e) }; }
 }
 
 async function upsertGame(g: any) {

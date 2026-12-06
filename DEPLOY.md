@@ -1,0 +1,48 @@
+# Deploying BraTips: Render (backend + sports engine) and Vercel (public + admin)
+
+## 1. Render: sports engine (new service)
+
+The fastest way is **New → Blueprint** with this repo (`render.yaml` defines both services). If you would rather keep your existing backend service, create only the engine by hand:
+
+- **New → Web Service** → this repo
+- Root Directory: `sports-engine` · Runtime: Python 3
+- Build: `pip install -r requirements.txt`
+- Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- Health check path: `/health`
+- Region: **the same as the backend**
+- Env: `PYTHON_VERSION=3.12.8`, `SPORTS_ENGINE_TOKEN=<any long random string>`
+- Plan: Starter recommended. On Free it sleeps and rebuilds its ratings (1–2 min) whenever it wakes; that still works, just slower.
+
+## 2. Render: backend environment
+
+Add or update these variables on the backend service. It redeploys on save.
+
+| Key | Value |
+|---|---|
+| `OPENAI_API_KEY` | your OpenAI key |
+| `OPENAI_MODEL` | optional; check it with AI Control → Test connection |
+| `FOOTBALL_PROVIDER` | `espn` (or delete the variable; espn is the default). You can remove `FOOTBALL_API_KEY`. |
+| `SPORTS_ENGINE_URL` | the engine's URL, e.g. `https://bratips-sports-engine.onrender.com`, or its internal `host:port` |
+| `SPORTS_ENGINE_TOKEN` | the same value as on the engine |
+| `PAYSTACK_SECRET_KEY` | `sk_live_...` |
+| `PAYSTACK_PLAN_LITE_MONTHLY` … `PAYSTACK_PLAN_PREMIUM_YEARLY` | `PLN_...` codes |
+| `PAYSTACK_CURRENCY` / `TIPSTER_REWARD_CURRENCY` | both `GHS`. They must match or the server won't start. |
+| `WEB_URL` / `ADMIN_URL` | your exact Vercel URLs (CORS only allows these two) |
+
+**Plan:** the backend runs all scheduled jobs in-process (fixtures, AI picks, lineup checks, settlement, AI tipsters). A **Free** instance sleeps after 15 idle minutes and those jobs stop, so the backend needs at least **Starter**.
+
+## 3. Paystack
+
+Dashboard → Settings → API Keys & Webhooks → Webhook URL:
+`https://<your-backend>.onrender.com/api/v1/billing/paystack/webhook`
+
+## 4. Vercel (both projects)
+
+No code or config changes are needed; `vercel.json` already routes every path, including `/sports/*`, to the app.
+Make sure `VITE_API_URL=https://<your-backend>.onrender.com/api/v1` is set for Production, then **redeploy**. Vite bakes it in at build time.
+
+## 5. After the first deploy
+
+- Admin → **Sports & AI Tipsters**: check the engine shows *online*, then press *Run today* for each sport.
+- Football history (a year of ESPN results) loads automatically in the background on first start. Progress shows in Sync history.
+- Admin → **AI Control** → *Test connection*.

@@ -1,0 +1,83 @@
+# Render Blueprint: BraTips API (Node) + sports engine (Python).
+# Render dashboard -> New -> Blueprint -> pick this repo. Values marked sync:false are entered once in the dashboard.
+services:
+  - type: web
+    name: bratips-api
+    runtime: node
+    region: frankfurt
+    # The API runs the schedulers (fixtures, AI picks, settlement, AI tipsters) in-process.
+    # Free instances sleep after 15 idle minutes and stop those jobs, so use at least Starter.
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: WEB_URL            # your public Vercel URL, e.g. https://bratips.vercel.app
+        sync: false
+      - key: ADMIN_URL          # your admin Vercel URL
+        sync: false
+      - key: ADMIN_BOOTSTRAP_EMAIL
+        sync: false
+      - key: ADMIN_BOOTSTRAP_PASSWORD
+        sync: false
+      - key: ADMIN_BOOTSTRAP_NAME
+        value: BraTips Admin
+      - key: FOOTBALL_PROVIDER
+        value: espn
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        sync: false
+      # Private network address (host:port) of the engine; both services must be in the same region.
+      - key: SPORTS_ENGINE_URL
+        fromService:
+          type: web
+          name: bratips-sports-engine
+          property: hostport
+      - key: SPORTS_ENGINE_TOKEN
+        fromService:
+          type: web
+          name: bratips-sports-engine
+          envVarKey: SPORTS_ENGINE_TOKEN
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_CURRENCY
+        value: GHS
+      - key: TIPSTER_REWARD_CURRENCY
+        value: GHS
+      - key: PAYSTACK_PLAN_LITE_MONTHLY
+        sync: false
+      - key: PAYSTACK_PLAN_PREMIUM_MONTHLY
+        sync: false
+      - key: PAYSTACK_PLAN_LITE_YEARLY
+        sync: false
+      - key: PAYSTACK_PLAN_PREMIUM_YEARLY
+        sync: false
+
+  - type: web
+    name: bratips-sports-engine
+    runtime: python
+    region: frankfurt
+    # Starter keeps the team ratings in memory; on Free it sleeps and rebuilds them (1-2 min) on each wake.
+    plan: starter
+    rootDir: sports-engine
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: SPORTS_ENGINE_TOKEN
+        generateValue: true

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toFixture, oddsRows, toDecimal } from '../src/services/espnFootball';
 import { flattenOdds } from '../src/services/providerService';
-import { evaluateSportSelection, toCandidate, fallbackSelection } from '../src/services/multiSportService';
+import { evaluateSportSelection, toCandidate, fallbackSelection, engineBaseUrl } from '../src/services/multiSportService';
 import { lineupsFromRaw } from '../src/services/aiPredictionService';
 
 const event = (state: string, completed = false, name = 'STATUS_SCHEDULED') => ({
@@ -67,4 +67,9 @@ test('engine candidates map to AI candidates and the fallback keeps one free and
   assert.equal(c[0].meta.type, 'ml');
   const picks = fallbackSelection(c);
   assert.deepEqual(picks.map((p) => [p.market, p.premium]), [['Celtics Moneyline', false], ['Over 224.5 Points', true]]);
+});
+
+test('engine URL accepts Render private host:port or a full URL', () => {
+  assert.equal(engineBaseUrl('bratips-sports-engine:10000'), 'http://bratips-sports-engine:10000');
+  assert.equal(engineBaseUrl('https://bratips-sports-engine.onrender.com/'), 'https://bratips-sports-engine.onrender.com');
 });
