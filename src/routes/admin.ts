@@ -12,7 +12,7 @@ import { requireAuth, requireRole, type AuthRequest } from "../middleware/auth";
 import { Subscription } from '../models/Subscription';
 import { OddsSnapshot } from '../models/OddsSnapshot';
 import { getEmailSettings, saveEmailSettings, sendTestEmail, sendTipsterApplicationEmail, sendUserAccountStatusEmail, verifyEmailConfiguration } from '../services/emailService';
-import { runWeeklySync, runSync, runCustomSync, startCustomSync, startPredictionGeneration } from '../services/scheduler';
+import { runWeeklySync, runSync, runCustomSync, startCustomSync, startPredictionGeneration, runHistoryBackfill } from '../services/scheduler';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole("admin"));
@@ -135,6 +135,7 @@ adminRouter.patch('/reports/:id',async(req,res,next)=>{try{
 adminRouter.get('/sync/status',async(_req,res,next)=>{try{const [latest,history]=await Promise.all([SyncJob.findOne().sort({startedAt:-1}),SyncJob.find().sort({startedAt:-1}).limit(30)]);res.json({data:{latest,history}});}catch(e){next(e)}});
 adminRouter.post('/sync/run',async(req,res,next)=>{try{const type=req.body?.type==='live'?'live':'daily';const date=typeof req.body?.date==='string'?req.body.date:new Date().toISOString().slice(0,10);const job=await runSync(type,date);res.json({data:job});}catch(e){next(e)}});
 adminRouter.post('/sync/run-daily',async(req,res,next)=>{try{const date=typeof req.body?.date==='string'?req.body.date:new Date().toISOString().slice(0,10);const job=await runSync('daily',date);const picks=await generateBetOfDay(date).catch(()=>[]);res.json({data:{job,picks}});}catch(e){next(e)}});
+adminRouter.post('/sync/backfill-history',async(req,res,next)=>{try{const days=Math.min(Math.max(Number(req.body?.days)||365,7),1095);res.json({data:{job:await runHistoryBackfill(days)}});}catch(e){next(e)}});
 adminRouter.post('/sync/run-weekly',async(req,res,next)=>{try{const date=typeof req.body?.date==='string'?req.body.date:undefined;const job=await runWeeklySync(date);res.json({data:{job}});}catch(e){next(e)}});
 adminRouter.post('/sync/run-range',async(req,res,next)=>{try{const startDate=typeof req.body?.startDate==='string'?req.body.startDate:'';const endDate=typeof req.body?.endDate==='string'?req.body.endDate:'';if(!startDate||!endDate)return res.status(400).json({message:'startDate and endDate are required'});const job=await startCustomSync(startDate,endDate);res.status(202).json({data:{job,accepted:true,message:'Custom sync started. Poll the sync status for completion.'}});}catch(e){next(e)}});
 adminRouter.get('/sync/status/:id',async(req,res,next)=>{try{const job=await SyncJob.findById(req.params.id);if(!job)return res.status(404).json({message:'Sync job not found'});res.json({data:job});}catch(e){next(e)}});

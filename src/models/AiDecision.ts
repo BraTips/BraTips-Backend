@@ -3,10 +3,12 @@ import { Schema, model, type Document, Types } from 'mongoose';
 export type AiDecisionStatus = 'decided' | 'skipped' | 'failed' | 'fallback';
 
 export interface IAiDecision extends Document {
-  matchId: Types.ObjectId;
+  matchId?: Types.ObjectId;
+  gameId?: Types.ObjectId;
+  sport?: string;
   fixture: string;
   horizon?: 'daily' | 'weekly';
-  kind: 'selection' | 'lineup-check';
+  kind: 'selection' | 'lineup-check' | 'tipster';
   status: AiDecisionStatus;
   aiModel?: string;
   summary?: string;
@@ -24,10 +26,12 @@ const pick = new Schema({
 }, { _id: false });
 
 const schema = new Schema<IAiDecision>({
-  matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true, index: true },
+  matchId: { type: Schema.Types.ObjectId, ref: 'Match', index: true },
+  gameId: { type: Schema.Types.ObjectId, ref: 'SportGame', index: true },
+  sport: { type: String, default: 'football', index: true },
   fixture: String,
   horizon: { type: String, enum: ['daily', 'weekly'] },
-  kind: { type: String, enum: ['selection', 'lineup-check'], default: 'selection', index: true },
+  kind: { type: String, enum: ['selection', 'lineup-check', 'tipster'], default: 'selection', index: true },
   status: { type: String, enum: ['decided', 'skipped', 'failed', 'fallback'], required: true, index: true },
   aiModel: String,
   summary: String,

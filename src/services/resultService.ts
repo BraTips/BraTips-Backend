@@ -5,7 +5,7 @@ import { DailyAccumulator } from '../models/DailyAccumulator';
 import { UserPick } from '../models/UserPick';
 import { TipsterFollow } from '../models/TipsterFollow';
 import { notifyMany } from './notificationService';
-import { settlePredictionRewards } from './rewardService';
+import { settlePredictionRewards, refreshTipsterStats } from './rewardService';
 
 export type Evaluation='won'|'lost'|'void'|null;
 
@@ -56,12 +56,13 @@ export function evaluateMarket(prediction:string, match:any):Evaluation{
   return null;
 }
 
-async function settlePrediction(p:any, status:Exclude<Evaluation,null>){
+export async function settlePrediction(p:any, status:Exclude<Evaluation,null>){
   if(p.status!== 'published') return;
   p.status=status; p.resultAt=new Date();
   p.profit=status==='won'?Number((Math.max(0,Number(p.odds||1)-1)).toFixed(2)):-1;
   await p.save();
   await settlePredictionRewards(String(p._id));
+  if(p.tipsterId) await refreshTipsterStats(String(p.tipsterId)).catch(()=>{});
   const picks=await UserPick.find({predictionId:p._id,status:'open'});
   await UserPick.updateMany({predictionId:p._id,status:'open'},{$set:{status}});
   await notifyMany(picks.map(x=>x.userId),{type:'result',title:`Your pick is ${status.toUpperCase()}`,message:`${p.fixture}: ${p.prediction} was settled as ${status}.`,link:'/dashboard'});

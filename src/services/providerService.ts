@@ -1,5 +1,10 @@
 import { providerConfig } from '../config/providers';
 import { OddsSnapshot } from '../models/OddsSnapshot';
+import { env } from '../config/env';
+import * as espn from './espnFootball';
+
+/** ESPN (free, no key) is the default football source; set FOOTBALL_PROVIDER=sportmonks to use Sportmonks. */
+export function useEspn(){ return env.FOOTBALL_PROVIDER!=='sportmonks'; }
 
 type IncludeRequest = {
   path: string;
@@ -92,46 +97,56 @@ const fixtureIncludes = ['participants','scores','state','events.type','lineups.
 const optionalFixtureIncludes = ['events.type','lineups.player','statistics.type','xgfixture.type','predictions.type'];
 
 export async function fetchLiveFootball() {
+  if(useEspn()) return espn.fetchLiveFootball();
   requireToken();
   return requestJson(url('/livescores/inplay', { include:'participants;scores;events.type;periods;league;venue;state' }));
 }
 export async function fetchFixtures(date: string) {
+  if(useEspn()) return espn.fetchFixtures(date);
   requireToken();
   return requestJsonWithOptionalIncludes({ path: `/fixtures/date/${encodeURIComponent(date)}`, includes: fixtureIncludes, optionalIncludes: optionalFixtureIncludes });
 }
 export async function fetchFixturesBetween(startDate: string, endDate: string) {
+  if(useEspn()) return espn.fetchFixturesBetween(startDate, endDate);
   requireToken();
   return requestJsonWithOptionalIncludes({ path: `/fixtures/between/${encodeURIComponent(startDate)}/${encodeURIComponent(endDate)}`, includes: fixtureIncludes, optionalIncludes: optionalFixtureIncludes });
 }
 export async function fetchFixture(fixtureId: string) {
+  if(useEspn()) return espn.fetchFixture(fixtureId);
   requireToken();
   return requestJsonWithOptionalIncludes({ path: `/fixtures/${encodeURIComponent(fixtureId)}`, includes: fixtureIncludes, optionalIncludes: optionalFixtureIncludes });
 }
 export async function fetchOdds(mode:'pre-match'|'inplay'='pre-match') {
+  if(useEspn()) return espn.fetchOdds(mode);
   requireToken();
   return requestJson(url(`/odds/${mode}`, { include:'market;bookmaker;fixture' }));
 }
 export async function fetchFixtureOdds(fixtureId:string, mode:'pre-match'|'inplay'='pre-match') {
+  if(useEspn()) return espn.fetchFixtureOdds(fixtureId, mode);
   requireToken();
   return requestJson(url(`/odds/${mode}/fixtures/${encodeURIComponent(fixtureId)}`, { include:'market;bookmaker;fixture' }));
 }
 
 export async function fetchFixtureValueBets(fixtureId:string) {
+  if(useEspn()) return espn.fetchFixtureValueBets(fixtureId);
   requireToken();
   return requestJson(url(`/predictions/value-bets/fixtures/${encodeURIComponent(fixtureId)}`, { include:'type;fixture' }));
 }
 
 export async function fetchHeadToHead(team1ExternalId:string, team2ExternalId:string) {
+  if(useEspn()) return espn.fetchHeadToHead(team1ExternalId, team2ExternalId);
   requireToken();
   return requestJson(url(`/fixtures/head-to-head/${encodeURIComponent(team1ExternalId)}/${encodeURIComponent(team2ExternalId)}`, { include:'participants;scores;league;venue;state' }));
 }
 
 export async function fetchStandingsBySeason(seasonExternalId:string) {
+  if(useEspn()) return espn.fetchStandingsBySeason(seasonExternalId);
   requireToken();
   return requestJson(url(`/standings/seasons/${encodeURIComponent(seasonExternalId)}`, { include:'participant;details.type' }));
 }
 
 export async function fetchTeamRecentFixtures(teamExternalId:string, days=90) {
+  if(useEspn()) return espn.fetchTeamRecentFixtures(teamExternalId, days);
   requireToken();
   const end=new Date();
   const start=new Date(end.getTime()-days*24*60*60*1000);
@@ -140,6 +155,7 @@ export async function fetchTeamRecentFixtures(teamExternalId:string, days=90) {
 }
 
 export async function fetchXGoals(fixtureId:string) {
+  if(useEspn()) return espn.fetchXGoals(fixtureId);
   requireToken();
   return requestJson(url(`/fixtures/${encodeURIComponent(fixtureId)}`, { include:'xgfixture.type;lineups.xGLineup.type;participants;scores' }));
 }
@@ -183,7 +199,7 @@ export async function syncFixtureOdds(match:any, mode:'pre-match'|'inplay'='pre-
 export async function syncUpcomingOdds(limit=80){
   const { Match } = await import('../models/Match');
   const now=new Date(); const end=new Date(now.getTime()+72*60*60*1000);
-  const matches=await Match.find({status:'scheduled',kickoff:{$gte:now,$lte:end},externalId:{$exists:true,$ne:''}}).sort({kickoff:1}).limit(limit);
+  const matches=await Match.find({status:'scheduled',kickoff:{$gte:now,$lte:end},externalId:useEspn()?/^espn:/:{$exists:true,$ne:''}}).sort({kickoff:1}).limit(limit);
   let saved=0;
   for(const match of matches){
     try{ saved+=await syncFixtureOdds(match,'pre-match'); }catch(e){ if(isProviderAccessError(e)){ console.warn('Odds sync skipped because the provider plan does not allow this endpoint.'); break; } console.error('Odds sync failed',String(match.externalId),e); }

@@ -45,3 +45,17 @@ Every daily and weekly prediction is now decided by the AI (`src/services/aiPred
 7. Decisions are cached for `cacheHours` (default 6), so daily and weekly runs share one AI call per match. Every decision and every failure is logged in `AiDecision` for the admin audit log.
 
 Admin endpoints (`/api/v1/admin/ai/...`): `GET/PUT settings`, `GET status`, `GET decisions`, `POST test`, `POST redecide/:matchId`, `POST lineup-checks/run`.
+
+## Free football data (no Sportmonks)
+
+`FOOTBALL_PROVIDER=espn` is the default. `src/services/espnFootball.ts` reads ESPN's public site API (no key needed) and returns the same shape Sportmonks did, so the database and the rest of the code are unchanged. It covers fixtures, live scores, results, 1X2 and goals odds, confirmed lineups, match stats and standings. Head-to-head and recent form come from your own database.
+
+On first start, if fewer than 1,500 ESPN results are stored, the server backfills 365 days of history in the background. You can also run it manually: `POST /api/v1/admin/sync/backfill-history {days}`. Choose leagues with `FOOTBALL_LEAGUES` (ESPN codes such as `eng.1,esp.1,uefa.champions`). The free source has no Sportmonks predictions or value bets; the Dixon-Coles/Elo model and the AI do not depend on them.
+
+## NBA / NFL / MLB
+
+See `sports-engine/README.md`. Every 3 hours the backend pulls each sport's slate from the engine and sends the candidates to the AI using the same guardrails as football. Results are settled every 20 minutes (moneyline, spread and total, with pushes voided). Picks are stored as `Prediction` documents with `sport`, `gameId` and `selectionMeta`.
+
+## AI tipsters
+
+Six AI tipster accounts (`src/services/aiTipsterService.ts`): BraAI Value Hunter, Banker and Goals Lab (football), BraAI Hoops (NBA), Gridiron (NFL) and Diamond (MLB). Each day, each one picks from the AI-reviewed selections in its own style and writes its own analysis. Its record is settled and ranked exactly like a human tipster's, and its profile is flagged `isAi` so the site labels it as AI. AI tipsters are excluded from the monthly cash reward pool. Admin: `GET /api/v1/admin/sports/ai-tipsters`, `POST .../ai-tipsters/run`, `PATCH .../ai-tipsters/:persona {active}`.

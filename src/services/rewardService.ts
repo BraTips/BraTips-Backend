@@ -89,7 +89,8 @@ export async function calculateRewardPeriod(key:string, options?:{poolPercent?:n
   period.currency=currency; period.grossRevenue=grossRevenue; period.platformSharePercent=platformPercent; period.tipsterPoolPercent=poolPercent;
   period.tipsterPoolAmount=round2(grossRevenue*poolPercent/100); period.platformRevenueAmount=round2(grossRevenue*platformPercent/100);
 
-  const profiles=await TipsterProfile.find({active:true}).select('_id userId');
+  // AI tipsters compete on the leaderboards but never take money from the human tipster pool.
+  const profiles=await TipsterProfile.find({active:true,isAi:{$ne:true}}).select('_id userId');
   const scored:any[]=[];
   for(const profile of profiles){
     const [predictions,monthlyPredictions]=await Promise.all([
@@ -257,3 +258,13 @@ export async function settlePredictionRewards(predictionId:string){
 }
 
 export async function settleAllRewards(){ return {ok:true}; }
+
+/** Recomputes a tipster's headline stats from their settled predictions (humans and AI tipsters alike). */
+export async function refreshTipsterStats(userId:string){
+  const rows:any[]=await Prediction.find({tipsterId:userId,status:{$in:['won','lost','void']}}).sort({resultAt:1,createdAt:1}).select('status profit odds').lean();
+  const wins=rows.filter(r=>r.status==='won').length, losses=rows.filter(r=>r.status==='lost').length;
+  const profit=round2(rows.reduce((s,r)=>s+(Number(r.profit)||0),0));
+  const staked=wins+losses;
+  let current=0,longest=0; for(const r of rows){ if(r.status==='won'){current++;longest=Math.max(longest,current);} else if(r.status==='lost') current=0; }
+  await TipsterProfile.updateOne({userId},{$set:{totalTips:rows.length,wins,losses,profit,roi:staked?round2(profit/staked*100):0,currentStreak:current,longestStreak:longest}});
+}

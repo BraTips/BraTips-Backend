@@ -11,6 +11,6 @@ export function providerConfig() {
 }
 export function providerStatuses() {
   const c = providerConfig();
-  const make = (x: any): ProviderStatus => ({ configured: Boolean(x.apiKey), provider: x.provider, baseUrl: x.baseUrl, keyLast4: maskKey(x.apiKey) });
+  const make = (x: any): ProviderStatus => x.provider==='sportmonks' ? ({ configured: Boolean(x.apiKey), provider: x.provider, baseUrl: x.baseUrl, keyLast4: maskKey(x.apiKey) }) : ({ configured: true, provider: 'espn (free)', baseUrl: 'https://site.api.espn.com' });
   return { football: make(c.sportmonks), odds: make(c.odds), xgoals: make(c.xgoals) };
 }
