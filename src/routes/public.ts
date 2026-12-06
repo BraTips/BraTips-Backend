@@ -250,6 +250,9 @@ publicRouter.get("/predictions", optionalAuth, async(req:AuthRequest,res,next)=>
     if(typeof req.query.to==='string'){const d=new Date(req.query.to);if(!Number.isNaN(d.getTime())){d.setUTCHours(23,59,59,999);matchDate.$lte=d;}}
     if(Object.keys(matchDate).length){const ids=await Match.find({kickoff:matchDate}).select('_id').lean();filter.matchId={$in:ids.map((m:any)=>m._id)};}
   }
+  // Status filter runs on the server so pagination counts stay correct.
+  const statusQ=typeof req.query.status==='string'?req.query.status:'';
+  if(['published','won','lost','void'].includes(statusQ)) filter.status=statusQ;
   if(String(req.query.tipster||'')==='true') filter.tipsterId={$exists:true,$ne:null};
   if(String(req.query.upcoming||'')==='true'){
     const upcomingMatches=await Match.find({status:'scheduled',kickoff:{$gt:new Date()}}).select('_id').lean();
@@ -358,7 +361,24 @@ publicRouter.get("/prediction-trends", async (req,res,next)=>{
   } catch(e){next(e)}
 });
 
-publicRouter.get("/prediction-history",optionalAuth,async(req:AuthRequest,res,next)=>{try{const limit=Math.min(Math.max(Number(req.query.limit)||50,1),200);const filter:any={status:{ $in:["won","lost","void"]}};const premium=Boolean(req.user && await Subscription.exists({userId:req.user.id,plan:'premium',status:{$in:['active','trialing']}}));const [rows,stats]=await Promise.all([Prediction.find(filter).populate('tipsterId','name').populate({path:'matchId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({resultAt:-1,createdAt:-1}).limit(limit),Prediction.aggregate([{$match:filter},{$group:{_id:null,total:{$sum:1},wins:{$sum:{$cond:[{$eq:['$status','won']},1,0]}},profit:{$sum:{$ifNull:['$profit',0]}}}},{$project:{_id:0,total:1,wins:1,profit:1,winRate:{$cond:[{$gt:['$total',0]},{$multiply:[{$divide:['$wins','$total']},100]},0]}}}])]);const data=rows.map((p:any)=>p.isPremium&&!premium?{...p.toObject?.()||p,prediction:undefined,odds:undefined,confidence:undefined,analysis:undefined,aiProbability:undefined,keyFactors:undefined,aiReview:undefined,locked:true,lockReason:'Premium subscription required'}:{...p.toObject?.()||p,locked:false});res.json({data,stats:stats[0]||{total:0,wins:0,profit:0,winRate:0},premium});}catch(e){next(e)}});
+publicRouter.get("/prediction-history",optionalAuth,async(req:AuthRequest,res,next)=>{try{
+  const limit=Math.min(Math.max(Number(req.query.limit)||50,1),200);
+  const page=Math.max(Number(req.query.page)||1,1);
+  const filter:any={status:{$in:["won","lost","void"]}};
+  const resultQ=typeof req.query.result==='string'?req.query.result:'';
+  if(['won','lost','void'].includes(resultQ)) filter.status=resultQ;
+  const sport=typeof req.query.sport==='string'?req.query.sport.toLowerCase():'';
+  if(sport==='football') filter.sport={$in:['football',null]}; else if(['nba','nfl','mlb'].includes(sport)) filter.sport=sport;
+  const statsFilter={status:{$in:["won","lost","void"]}};
+  const premium=Boolean(req.user && await Subscription.exists({userId:req.user.id,plan:'premium',status:{$in:['active','trialing']}}));
+  const [rows,total,stats]=await Promise.all([
+    Prediction.find(filter).populate('tipsterId','name').populate('gameId','kickoff status home away homeScore awayScore league sport').populate({path:'matchId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({resultAt:-1,createdAt:-1}).skip((page-1)*limit).limit(limit),
+    Prediction.countDocuments(filter),
+    Prediction.aggregate([{$match:statsFilter},{$group:{_id:null,total:{$sum:1},wins:{$sum:{$cond:[{$eq:['$status','won']},1,0]}},losses:{$sum:{$cond:[{$eq:['$status','lost']},1,0]}},profit:{$sum:{$ifNull:['$profit',0]}}}},{$project:{_id:0,total:1,wins:1,losses:1,profit:1,winRate:{$cond:[{$gt:[{$add:['$wins','$losses']},0]},{$multiply:[{$divide:['$wins',{$add:['$wins','$losses']}]},100]},0]}}}])
+  ]);
+  const data=rows.map((p:any)=>p.isPremium&&!premium?{...(p.toObject?.()||p),prediction:undefined,odds:undefined,confidence:undefined,analysis:undefined,aiProbability:undefined,keyFactors:undefined,aiReview:undefined,locked:true,lockReason:'Premium subscription required'}:{...(p.toObject?.()||p),locked:false});
+  res.json({data,stats:stats[0]||{total:0,wins:0,losses:0,profit:0,winRate:0},premium,pagination:{page,limit,total,pages:Math.max(1,Math.ceil(total/limit))}});
+}catch(e){next(e)}});
 publicRouter.get("/bet-of-day/recent",async(req,res,next)=>{try{const limit=Math.min(Math.max(Number(req.query.limit)||50,1),100);const data=await BetOfDay.find({status:{ $in:["won","lost","void"]}}).populate({path:'matchId',select:'kickoff status homeScore awayScore homeTeamId awayTeamId leagueId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({date:-1,createdAt:-1}).limit(limit);res.json({data});}catch(e){next(e)}});
 publicRouter.get("/bet-of-day",async(req,res,next)=>{try{const date=typeof req.query.date==='string'?req.query.date:new Date().toISOString().slice(0,10);const data=await BetOfDay.find({date,status:{ $in:["published","won","lost","void"]}}).populate({path:'matchId',populate:[{path:'homeTeamId',select:'name logo'},{path:'awayTeamId',select:'name logo'},{path:'leagueId',select:'name logo'}]}).sort({createdAt:1});res.json({data});}catch(e){next(e)}});
 publicRouter.get("/accumulators",async(req,res,next)=>{try{const date=typeof req.query.date==='string'?req.query.date:new Date().toISOString().slice(0,10);const selectionCount=Number(req.query.selectionCount)||undefined;const filter:any={date,status:{ $in:['published','won','lost','void']}};if(selectionCount)filter.selectionCount=Math.min(Math.max(Math.floor(selectionCount),1),10);const data=await (await import('../models/DailyAccumulator')).DailyAccumulator.find(filter).populate({path:'legs.matchId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({selectionCount:1});res.json({data});}catch(e){next(e)}});
