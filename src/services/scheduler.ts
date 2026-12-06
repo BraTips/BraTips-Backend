@@ -3,6 +3,8 @@ import { SyncJob } from '../models/SyncJob';
 import { generateBetOfDay, generateAllAccumulators } from './aiBetService';
 import { generateDailyPredictions, generateWeeklyPredictions } from './predictionEngine';
 import { settleFinishedResults } from './resultService';
+import { runLineupChecks } from './aiPredictionService';
+import { expireLapsedPaystackSubscriptions, paystackEnabled } from './paystackService';
 import { calculateRewardPeriod, currentMonthKey } from './rewardService';
 import { RewardPeriod } from '../models/RewardPeriod';
 
@@ -227,6 +229,9 @@ export function startScheduler(){
 
   const odds=async()=>{try{await syncUpcomingOdds();}catch(e){console.error('Odds sync failed',e);}finally{setTimeout(odds,2*60*1000);}}; setTimeout(odds,20*1000);
   const live=async()=>{try{await runSync('live');await settleFinishedResults();}catch(e){console.error('Live sync failed',e);}finally{setTimeout(live,15*1000);}}; setTimeout(live,10*1000);
+  const lapsed=async()=>{try{if(paystackEnabled()) await expireLapsedPaystackSubscriptions();}catch(e){console.error('Paystack expiry sweep failed',e);}finally{setTimeout(lapsed,60*60*1000);}}; setTimeout(lapsed,2*60*1000);
+  // AI pre-kickoff review once lineups are confirmed (every 10 minutes).
+  const lineupChecks=async()=>{try{await runLineupChecks();}catch(e){console.error('AI lineup check failed',e);}finally{setTimeout(lineupChecks,10*60*1000);}}; setTimeout(lineupChecks,3*60*1000);
   const results=async()=>{try{await settleFinishedResults();}catch(e){console.error('Result settlement failed',e);}finally{setTimeout(results,60*1000);}}; setTimeout(results,45*1000);
 }
 export { runSync };

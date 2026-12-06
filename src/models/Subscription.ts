@@ -7,9 +7,15 @@ export interface ISubscription extends Document {
   userId: Types.ObjectId;
   plan: SubscriptionPlan;
   status: SubscriptionStatus;
-  stripeCustomerId: string;
+  provider: 'stripe'|'paystack';
+  stripeCustomerId?: string;
   stripeSubscriptionId?: string;
-  stripePriceId: string;
+  stripePriceId?: string;
+  paystackCustomerCode?: string;
+  paystackSubscriptionCode?: string;
+  paystackEmailToken?: string;
+  paystackPlanCode?: string;
+  interval?: 'month'|'year';
   currentPeriodStart?: Date;
   currentPeriodEnd?: Date;
   cancelAtPeriodEnd?: boolean;
@@ -22,9 +28,15 @@ const schema = new Schema<ISubscription>({
   userId:{type:Schema.Types.ObjectId,ref:'User',required:true,index:true},
   plan:{type:String,enum:['lite','premium'],required:true,index:true},
   status:{type:String,enum:['incomplete','trialing','active','past_due','canceled','unpaid','paused','incomplete_expired'],required:true,index:true},
-  stripeCustomerId:{type:String,required:true,index:true},
+  provider:{type:String,enum:['stripe','paystack'],default:'stripe',index:true},
+  stripeCustomerId:{type:String,index:true},
   stripeSubscriptionId:{type:String,index:true,sparse:true},
-  stripePriceId:{type:String,required:true},
+  stripePriceId:String,
+  paystackCustomerCode:{type:String,index:true,sparse:true},
+  paystackSubscriptionCode:{type:String,index:true,sparse:true},
+  paystackEmailToken:String,
+  paystackPlanCode:String,
+  interval:{type:String,enum:['month','year']},
   currentPeriodStart:Date,
   currentPeriodEnd:Date,
   cancelAtPeriodEnd:{type:Boolean,default:false},

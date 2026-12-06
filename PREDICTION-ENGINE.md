@@ -31,3 +31,17 @@ The scheduler refreshes upcoming fixtures/odds and generates both horizons autom
 ## Premium access
 
 Public users receive the fixture and Premium badge but not the locked selection, odds, confidence or analysis. Active/trialing Premium subscribers receive the complete record. Tipsters always receive all of their own predictions through `/api/v1/me/tipster`.
+
+## AI decision layer (v3)
+
+Every daily and weekly prediction is now decided by the AI (`src/services/aiPredictionService.ts`):
+
+1. The statistical ensemble builds priced candidates for each match. The Poisson model now uses a **Dixon-Coles low-score correction** and **recency weighting** (240-day half-life), and Elo uses a goal-difference multiplier.
+2. The AI receives the top 14 candidates plus realtime context: last 6 results per team, head-to-head, significant odds movement, confirmed lineups when published, and Sportmonks predictions.
+3. The AI chooses up to 3 picks (one free plus up to two Premium), sets a calibrated probability, and writes the analysis and key factors users see. It can also **skip** a match when the data is too thin.
+4. Guardrails: the AI can only pick listed candidates, so it cannot invent markets or odds. Its probability can move at most `maxProbabilityShift` (default 12 points) from the ensemble. Odds below 1.20 are rejected, Premium needs odds of at least 1.45, and every match keeps one free pick.
+5. **Fallback:** if the AI is off, has no key, errors, or a match is past the per-run AI budget, the ensemble selection is published and labelled `ensemble-v3-dixon-coles`.
+6. **Lineup check:** every 10 minutes, matches kicking off in 10–75 minutes with confirmed lineups get an AI review. It never changes a published pick. It marks the pick `confirmed`, or marks it `caution` and lowers the displayed confidence.
+7. Decisions are cached for `cacheHours` (default 6), so daily and weekly runs share one AI call per match. Every decision and every failure is logged in `AiDecision` for the admin audit log.
+
+Admin endpoints (`/api/v1/admin/ai/...`): `GET/PUT settings`, `GET status`, `GET decisions`, `POST test`, `POST redecide/:matchId`, `POST lineup-checks/run`.

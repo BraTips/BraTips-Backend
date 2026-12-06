@@ -4,16 +4,45 @@ import { Subscription } from '../models/Subscription';
 import { StripeEvent } from '../models/StripeEvent';
 import { createCheckout, createPortal, handleStripeEvent, plans, verifyStripeSignature } from '../services/stripeService';
 import { env } from '../config/env';
+import { createPaystackCheckout, createPaystackManageLink, handlePaystackEvent, paystackEnabled, paystackPlanPrices, paystackPlans, verifyPaystackSignature, verifyPaystackTransaction } from '../services/paystackService';
 
 export const billingRouter=Router();
 
-billingRouter.get('/plans',(_req,res)=>res.json({data:plans.map(p=>({id:p.id,name:p.name,description:p.description,monthlyConfigured:Boolean(p.monthlyPriceId),yearlyConfigured:Boolean(p.yearlyPriceId)}))}));
+billingRouter.get('/plans',async(_req,res,next)=>{try{
+  const provider=paystackEnabled()?'paystack':'stripe';
+  const currency=provider==='paystack'?env.PAYSTACK_CURRENCY.toUpperCase():env.STRIPE_CURRENCY.toUpperCase();
+  const prices=provider==='paystack'?await paystackPlanPrices():{};
+  res.json({provider,currency,data:plans.map(p=>{
+    const ps=paystackPlans.find(x=>x.id===p.id);
+    if(provider==='paystack') return {id:p.id,name:p.name,description:p.description,currency,monthlyConfigured:Boolean(ps?.monthly),yearlyConfigured:Boolean(ps?.yearly),monthlyPrice:ps?.monthly?prices[ps.monthly]:undefined,yearlyPrice:ps?.yearly?prices[ps.yearly]:undefined};
+    return {id:p.id,name:p.name,description:p.description,monthlyConfigured:Boolean(p.monthlyPriceId),yearlyConfigured:Boolean(p.yearlyPriceId)};
+  })});
+}catch(e){next(e)}});
 
 billingRouter.get('/me',requireAuth,async(req:AuthRequest,res,next)=>{try{const subscription=await Subscription.findOne({userId:req.user!.id}).sort({createdAt:-1});res.json({data:{subscription,active:Boolean(subscription&&['active','trialing'].includes(subscription.status))}})}catch(e){next(e)}});
 
-billingRouter.post('/checkout',requireAuth,async(req:AuthRequest,res,next)=>{try{const plan=req.body?.plan==='lite'?'lite':'premium';const interval=req.body?.interval==='year'?'year':'month';const successUrl=String(req.body?.successUrl||`${env.WEB_URL}/subscription?success=1`);const cancelUrl=String(req.body?.cancelUrl||`${env.WEB_URL}/subscription?canceled=1`);const session=await createCheckout(req.user!.id,plan,interval,successUrl,cancelUrl);res.json({data:{url:session.url,id:session.id}})}catch(e){next(e)}});
+billingRouter.post('/checkout',requireAuth,async(req:AuthRequest,res,next)=>{try{
+  const plan=req.body?.plan==='lite'?'lite':'premium';const interval=req.body?.interval==='year'?'year':'month';
+  if(paystackEnabled()){
+    const callbackUrl=String(req.body?.successUrl||`${env.WEB_URL}/subscription?success=1`);
+    const session=await createPaystackCheckout(req.user!.id,plan,interval,callbackUrl);
+    return res.json({data:{...session,provider:'paystack'}});
+  }
+  const successUrl=String(req.body?.successUrl||`${env.WEB_URL}/subscription?success=1`);const cancelUrl=String(req.body?.cancelUrl||`${env.WEB_URL}/subscription?canceled=1`);
+  const session=await createCheckout(req.user!.id,plan,interval,successUrl,cancelUrl);res.json({data:{url:session.url,id:session.id,provider:'stripe'}});
+}catch(e){next(e)}});
 
-billingRouter.post('/portal',requireAuth,async(req:AuthRequest,res,next)=>{try{const returnUrl=String(req.body?.returnUrl||`${env.WEB_URL}/subscription`);const session=await createPortal(req.user!.id,returnUrl);res.json({data:{url:session.url}})}catch(e){next(e)}});
+billingRouter.post('/portal',requireAuth,async(req:AuthRequest,res,next)=>{try{
+  const latest=await Subscription.findOne({userId:req.user!.id}).sort({createdAt:-1});
+  if(latest?.provider==='paystack') return res.json({data:await createPaystackManageLink(req.user!.id)});
+  const returnUrl=String(req.body?.returnUrl||`${env.WEB_URL}/subscription`);const session=await createPortal(req.user!.id,returnUrl);res.json({data:{url:session.url}});
+}catch(e){next(e)}});
+
+// Paystack redirects back with ?reference=...; the page calls this to activate access immediately.
+billingRouter.get('/paystack/verify',requireAuth,async(req:AuthRequest,res,next)=>{try{
+  const reference=String(req.query.reference||'').trim(); if(!/^[A-Za-z0-9_\-.=]{6,100}$/.test(reference)) return res.status(400).json({message:'Invalid payment reference'});
+  res.json({data:await verifyPaystackTransaction(reference,req.user!.id)});
+}catch(e){next(e)}});
 
 billingRouter.get('/webhook-health',requireAuth,async(_req,res,next)=>{try{
   const [lastProcessed,lastReceived,pending]=await Promise.all([
@@ -35,5 +64,17 @@ export async function stripeWebhook(req:any,res:any){
     const message=e?.message||'Webhook error';
     const signatureError=/signature|raw request body|webhook secret|expired/i.test(message);
     return res.status(signatureError?400:500).json({message});
+  }
+}
+
+export async function paystackWebhook(req:any,res:any){
+  try{
+    const event=verifyPaystackSignature(req.body as Buffer,String(req.headers['x-paystack-signature']||''));
+    const result=await handlePaystackEvent(event,req.body as Buffer);
+    if(result.busy) return res.status(409).json({received:false,retry:true});
+    return res.status(200).json({received:true,...result});
+  }catch(e:any){
+    const message=e?.message||'Webhook error';
+    return res.status(/signature|raw request body|secret/i.test(message)?400:500).json({message});
   }
 }

@@ -34,9 +34,10 @@ function monthBounds(key:string){
 }
 export function currentMonthKey(d=new Date()){ return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`; }
 
-export async function recordSubscriptionRevenue(input:{invoiceId:string;customerId?:string;subscriptionId?:string;amount:number;currency:string;paidAt?:Date;periodStart?:Date;periodEnd?:Date}){
+export async function recordSubscriptionRevenue(input:{invoiceId:string;customerId?:string;subscriptionId?:string;subscriptionDocId?:string;amount:number;currency:string;paidAt?:Date;periodStart?:Date;periodEnd?:Date}){
   if(!input.invoiceId || input.amount<=0) return null;
-  const subscription=input.subscriptionId ? await (await import('../models/Subscription')).Subscription.findOne({stripeSubscriptionId:input.subscriptionId}) : null;
+  const { Subscription } = await import('../models/Subscription');
+  const subscription=input.subscriptionDocId ? await Subscription.findById(input.subscriptionDocId) : input.subscriptionId ? await Subscription.findOne({stripeSubscriptionId:input.subscriptionId}) : null;
   const userId=subscription?.userId;
   return SubscriptionRevenue.findOneAndUpdate(
     {invoiceId:input.invoiceId},

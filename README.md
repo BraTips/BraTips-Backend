@@ -104,6 +104,16 @@ Configure Stripe to send at least:
 
 The webhook is signature-verified against the raw request body. Events use an atomic processing claim with stale-lock recovery so concurrent/retried deliveries do not double-credit revenue or wallet balances. Subscription access is driven by the Stripe subscription/invoice lifecycle rather than trusting the checkout success redirect. Use `GET /api/v1/billing/webhook-health` while authenticated to inspect webhook processing health.
 
+## Paystack subscriptions
+
+When `PAYSTACK_SECRET_KEY` is set, Paystack becomes the billing provider (set `BILLING_PROVIDER=stripe` to keep Stripe).
+
+1. In the Paystack dashboard, create four Plans (Lite/Premium × Monthly/Yearly) in your currency (e.g. GHS) and put their `PLN_...` codes in `PAYSTACK_PLAN_*`.
+2. Set `PAYSTACK_CURRENCY` and `TIPSTER_REWARD_CURRENCY` to the same currency.
+3. In Paystack → Settings → API Keys & Webhooks, set the webhook URL to `https://YOUR-API/api/v1/billing/paystack/webhook`.
+
+Flow: `POST /billing/checkout` returns the Paystack `authorization_url`. After payment Paystack redirects to `/subscription?reference=...`, and the page calls `GET /billing/paystack/verify` to activate access immediately. Webhooks (`charge.success`, `subscription.create`, `subscription.not_renew`, `subscription.disable`, `invoice.payment_failed`, `invoice.update`, `refund.processed`) are signature-verified (HMAC SHA512) and idempotent. "Manage billing" opens Paystack's subscription management link. An hourly sweep moves a subscription to `past_due` if no renewal arrives within 3 days of the period end.
+
 ## Tipster payout workflow
 
 BraTipsters uses a manual tipster payout workflow. Stripe remains the subscription payment processor; no Paystack/automatic payout provider is required.

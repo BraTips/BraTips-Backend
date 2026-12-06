@@ -2,6 +2,9 @@ import { Match } from '../models/Match';
 import { Prediction } from '../models/Prediction';
 import { OddsSnapshot } from '../models/OddsSnapshot';
 import { fetchFixtures, fetchFixtureValueBets } from './providerService';
+import { aiSelectForMatch } from './aiPredictionService';
+import { getAiSettings, type IAiSettings } from '../models/AiSettings';
+import { mapPool } from './openaiClient';
 
 export type Horizon = 'daily' | 'weekly';
 
@@ -9,7 +12,7 @@ type TeamStats = { games:number; scored:number; conceded:number; homeGames:numbe
 type EloMap = Map<string, number>;
 type OddsSource = 'bookmaker'|'model-fair';
 type ScoreCell = { home:number; away:number; probability:number };
-type Candidate = { match:any; market:string; marketType:string; odds:number; oddsSource:OddsSource; probability:number; implied:number; value:number; confidence:number; premium:boolean; modelAgreement:number; analysis:string; modelScores:Record<string,number> };
+export type Candidate = { match:any; market:string; marketType:string; odds:number; oddsSource:OddsSource; probability:number; implied:number; value:number; confidence:number; premium:boolean; modelAgreement:number; analysis:string; modelScores:Record<string,number>; keyFactors?:string[]; aiProbability?:number };
 
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
 const round=(v:number,d=2)=>Number(v.toFixed(d));
@@ -21,6 +24,12 @@ const TEAM_LINES=[0.5,1.5,2.5,3.5];
 const COMMON_SCORES:Array<[number,number]>=[[0,0],[1,0],[0,1],[1,1],[2,0],[0,2],[2,1],[1,2],[2,2],[3,0],[0,3],[3,1],[1,3],[3,2],[2,3],[3,3],[4,0],[0,4],[4,1],[1,4]];
 const CORE_MARKETS=['home','draw','away','1x','x2','12','dnbHome','dnbAway','btts','noBtts','homeScore','awayScore','homeCleanSheet','awayCleanSheet'];
 
+// Recency weighting (Dixon-Coles style time decay): a match HALF_LIFE_DAYS old counts half as much as one played today.
+const HALF_LIFE_DAYS=240;
+// Dixon-Coles low-score dependence parameter. Typical fitted values for top leagues sit between -0.05 and -0.15.
+const DC_RHO=-0.1;
+const recencyWeight=(kickoff:Date|string, until:Date)=>{const age=Math.max(0,(until.getTime()-new Date(kickoff).getTime())/86400000);return Math.pow(0.5,age/HALF_LIFE_DAYS);};
+
 async function buildHistoricalState(until:Date){
   const rows:any[]=await Match.find({status:'finished',kickoff:{$lt:until}}).sort({kickoff:1}).limit(15000).select('homeTeamId awayTeamId homeScore awayScore kickoff leagueId').lean();
   const stats=new Map<string,TeamStats>();
@@ -29,8 +38,11 @@ async function buildHistoricalState(until:Date){
   const getElo=(id:string)=>elo.get(id)??1500;
   for(const m of rows){
     const h=String(m.homeTeamId),a=String(m.awayTeamId),hs=Number(m.homeScore||0),as=Number(m.awayScore||0);
-    const sh=get(h),sa=get(a); sh.games++;sa.games++;sh.scored+=hs;sh.conceded+=as;sa.scored+=as;sa.conceded+=hs;sh.homeGames++;sh.homeScored+=hs;sh.homeConceded+=as;sa.awayGames++;sa.awayScored+=as;sa.awayConceded+=hs;
-    const eh=getElo(h),ea=getElo(a), expected=sigmoid((eh+55-ea)/400), actual=hs>as?1:hs<as?0:.5, k=20;
+    const w=recencyWeight(m.kickoff,until);
+    const sh=get(h),sa=get(a); sh.games+=w;sa.games+=w;sh.scored+=hs*w;sh.conceded+=as*w;sa.scored+=as*w;sa.conceded+=hs*w;sh.homeGames+=w;sh.homeScored+=hs*w;sh.homeConceded+=as*w;sa.awayGames+=w;sa.awayScored+=as*w;sa.awayConceded+=hs*w;
+    const eh=getElo(h),ea=getElo(a), expected=sigmoid((eh+55-ea)/400), actual=hs>as?1:hs<as?0:.5;
+    // Goal-difference multiplier (World Football Elo) so a 4-0 moves ratings more than a 1-0.
+    const gd=Math.abs(hs-as), k=20*(gd<=1?1:gd===2?1.5:(11+gd)/8);
     elo.set(h,eh+k*(actual-expected)); elo.set(a,ea+k*((1-actual)-((1-expected))));
   }
   return {stats,elo};
@@ -52,9 +64,20 @@ function expectedGoals(match:any, stats:Map<string,TeamStats>, league:any){
   return {home:lh,away:la};
 }
 
-function scoreGrid(lh:number,la:number){
+// Dixon-Coles tau: corrects independent Poisson, which under-predicts 0-0 and 1-1 and over-predicts 1-0 and 0-1.
+export function dixonColesTau(h:number,a:number,lh:number,la:number,rho=DC_RHO){
+  if(h===0&&a===0) return 1-lh*la*rho;
+  if(h===0&&a===1) return 1+lh*rho;
+  if(h===1&&a===0) return 1+la*rho;
+  if(h===1&&a===1) return 1-rho;
+  return 1;
+}
+
+export function scoreGrid(lh:number,la:number){
   const scores:ScoreCell[]=[];
-  for(let h=0;h<=8;h++)for(let a=0;a<=8;a++)scores.push({home:h,away:a,probability:poisson(lh,h)*poisson(la,a)});
+  let total=0;
+  for(let h=0;h<=8;h++)for(let a=0;a<=8;a++){const p=Math.max(0,poisson(lh,h)*poisson(la,a)*dixonColesTau(h,a,lh,la));total+=p;scores.push({home:h,away:a,probability:p});}
+  if(total>0) for(const s of scores) s.probability/=total;
   return scores;
 }
 
@@ -343,6 +366,47 @@ function selectPredictions(candidates:Candidate[]){
   return selections.slice(0,3);
 }
 
+type GenerationContext = { stats:Map<string,TeamStats>; elo:EloMap; league:{home:number;away:number;total:number}; providerCache:Map<string,any>; valueBetCache:Map<string,any>; settings:IAiSettings };
+
+async function providerData(match:any, ctx:GenerationContext){
+  let raw:any=null, valueBets:any=null;
+  if(!match.externalId) return {raw,valueBets};
+  const dayKey=new Date(match.kickoff).toISOString().slice(0,10);
+  try{ if(!ctx.providerCache.has(dayKey)) ctx.providerCache.set(dayKey, fetchFixtures(dayKey)); const payload=await ctx.providerCache.get(dayKey); raw=(payload?.data||[]).find((x:any)=>String(x.id)===String(match.externalId))||null; }catch{}
+  try{ const key=String(match.externalId); if(!ctx.valueBetCache.has(key)) ctx.valueBetCache.set(key, fetchFixtureValueBets(key)); valueBets=await ctx.valueBetCache.get(key); }catch{}
+  return {raw,valueBets};
+}
+
+/** Builds ensemble candidates for one match, lets the AI decide, and stores the published picks. */
+async function predictMatch(match:any, horizon:Horizon, ctx:GenerationContext, useAi=true){
+  // One prediction set per match and horizon: don't churn picks users may already be following.
+  const already=await Prediction.exists({matchId:match._id,systemGenerated:true,source:'ensemble',horizon,status:{$in:['published','won','lost','void']}});
+  if(already) return {created:[] as any[], premium:0, publicCount:0, ai:false, skipped:false, existing:true};
+  const odds=await getOdds(match._id);
+  const {raw,valueBets}=await providerData(match,ctx);
+  const eg=expectedGoals(match,ctx.stats,ctx.league); const pm=poissonMarkets(eg.home,eg.away); const ep=eloProbabilities(match,ctx.elo);
+  let candidates=chooseCandidates(match,odds,pm,ep,raw,valueBets);
+  if(!candidates.length) candidates=[fallbackCandidate(match,pm)];
+
+  const ai=useAi ? await aiSelectForMatch(match,candidates,raw,horizon,ctx.settings) : null;
+  if(ai?.skipped && ctx.settings.respectSkips) return {created:[] as any[], premium:0, publicCount:0, ai:true, skipped:true, existing:false};
+  const aiControlled=Boolean(ai && ai.selections.length);
+  const selections=aiControlled ? ai!.selections : selectPredictions(candidates);
+
+  const created:any[]=[]; let premium=0, publicCount=0;
+  for(const c of selections){
+    const doc=await Prediction.create({oddsSource:c.oddsSource,matchId:match._id,fixture:`${match.homeTeamId?.name||'Home'} vs ${match.awayTeamId?.name||'Away'}`,league:match.leagueId?.name||'',prediction:c.market,odds:c.odds,isPremium:c.premium,confidence:round(c.confidence,1),analysis:c.analysis,status:'published',publishedAt:new Date(),systemGenerated:true,source:'ensemble',modelVersion:aiControlled?'ai-ensemble-v3-dixon-coles':'ensemble-v3-dixon-coles',modelScore:round(c.probability*100,2),expectedValue:round(c.value,4),modelAgreement:round(c.modelAgreement,4),horizon,aiControlled,aiModel:aiControlled?ai!.model:undefined,aiProbability:c.aiProbability!==undefined?round(c.aiProbability,4):undefined,keyFactors:c.keyFactors?.length?c.keyFactors:undefined});
+    created.push(doc); if(c.premium)premium++; else publicCount++;
+  }
+  return {created, premium, publicCount, ai:aiControlled, skipped:false, existing:false};
+}
+
+async function generationContext(until:Date):Promise<GenerationContext>{
+  const {stats,elo}=await buildHistoricalState(until);
+  const historical:any[]=await Match.find({status:'finished',kickoff:{$lt:until}}).sort({kickoff:-1}).limit(10000).select('homeScore awayScore').lean();
+  return {stats,elo,league:leagueAverages(historical),providerCache:new Map(),valueBetCache:new Map(),settings:await getAiSettings()};
+}
+
 export async function generateMatchPredictions(matchId:string, horizon:Horizon='daily'){
   const match:any=await Match.findById(matchId)
     .populate('homeTeamId','name shortName logo externalId')
@@ -351,60 +415,43 @@ export async function generateMatchPredictions(matchId:string, horizon:Horizon='
     .lean();
   if(!match) return {created:[], skipped:'match-not-found'};
   if(match.status!=='scheduled') return {created:[], skipped:'not-scheduled'};
-
-  const {stats,elo}=await buildHistoricalState(new Date(match.kickoff));
-  const historical:any[]=await Match.find({status:'finished',kickoff:{$lt:new Date(match.kickoff)}}).sort({kickoff:-1}).limit(10000).select('homeScore awayScore').lean();
-  const league=leagueAverages(historical);
-  const odds=await getOdds(match._id);
-  let raw:any=null;
-  if(match.externalId){
-    try {
-      const payload=await fetchFixtures(new Date(match.kickoff).toISOString().slice(0,10));
-      raw=(payload?.data||[]).find((x:any)=>String(x.id)===String(match.externalId))||null;
-    } catch {}
+  const ctx=await generationContext(new Date(match.kickoff));
+  const result=await predictMatch(match,horizon,ctx);
+  if(result.existing){
+    const rows=await Prediction.find({matchId:match._id,systemGenerated:true,source:'ensemble',horizon,status:'published'});
+    return {created:rows, skipped:null};
   }
-  let valueBets:any=null;
-  if(match.externalId){ try { valueBets=await fetchFixtureValueBets(String(match.externalId)); } catch {} }
-
-  const eg=expectedGoals(match,stats,league);
-  const pm=poissonMarkets(eg.home,eg.away);
-  const ep=eloProbabilities(match,elo);
-  let candidates=chooseCandidates(match,odds,pm,ep,raw,valueBets);
-  if(!candidates.length) candidates=[fallbackCandidate(match,pm)];
-  const selections=selectPredictions(candidates);
-  const created:any[]=[];
-  for(const c of selections){
-    let existing:any=await Prediction.findOne({matchId:match._id,systemGenerated:true,source:'ensemble',prediction:c.market,status:'published',horizon});
-    if(existing){created.push(existing);continue;}
-    existing=await Prediction.create({oddsSource:c.oddsSource,matchId:match._id,fixture:`${match.homeTeamId?.name||'Home'} vs ${match.awayTeamId?.name||'Away'}`,league:match.leagueId?.name||'',prediction:c.market,odds:c.odds,isPremium:c.premium,confidence:round(c.confidence,1),analysis:c.analysis,status:'published',publishedAt:new Date(),systemGenerated:true,source:'ensemble',modelVersion:'ensemble-v2-expanded-markets',modelScore:round(c.probability*100,2),expectedValue:round(c.value,4),modelAgreement:round(c.modelAgreement,4),horizon});
-    created.push(existing);
-  }
-  return {created,skipped:null};
+  return {created:result.created, skipped:result.skipped?'ai-skipped':null};
 }
 
 async function generateForHorizon(horizon:Horizon, start:Date, end:Date){
-  const {stats,elo}=await buildHistoricalState(start);
-  const historical:any[]=await Match.find({status:'finished',kickoff:{$lt:start}}).sort({kickoff:-1}).limit(10000).select('homeScore awayScore').lean();
-  const league=leagueAverages(historical);
+  const ctx=await generationContext(start);
   const matches:any[]=await Match.find({status:'scheduled',kickoff:{$gte:start,$lt:end}}).sort({kickoff:1}).populate('homeTeamId','name shortName logo').populate('awayTeamId','name shortName logo').populate('leagueId','name logo').lean();
-  let created=0,premium=0,publicCount=0;
-  const providerCache=new Map<string,any>();
-  const valueBetCache=new Map<string,any>();
-  for(const match of matches){
-    const odds=await getOdds(match._id);
-    let raw=null; const dayKey=match.kickoff.toISOString().slice(0,10); if(match.externalId){ try{ if(!providerCache.has(dayKey)) providerCache.set(dayKey, await fetchFixtures(dayKey)); const payload=providerCache.get(dayKey); const row=(payload?.data||[]).find((x:any)=>String(x.id)===String(match.externalId)); raw=row||null;}catch{} }
-    let valueBets=null; if(match.externalId){ try{ const key=String(match.externalId); if(!valueBetCache.has(key)) valueBetCache.set(key, await fetchFixtureValueBets(key)); valueBets=valueBetCache.get(key); }catch{} }
-    const eg=expectedGoals(match,stats,league); const pm=poissonMarkets(eg.home,eg.away); const ep=eloProbabilities(match,elo); let candidates=chooseCandidates(match,odds,pm,ep,raw,valueBets);
-    if(!candidates.length) candidates=[fallbackCandidate(match,pm)];
-    const selections=selectPredictions(candidates);
-    for(const c of selections){
-      const existing=await Prediction.findOne({matchId:match._id,systemGenerated:true,source:'ensemble',prediction:c.market,status:'published',horizon});
-      if(existing)continue;
-      await Prediction.create({oddsSource:c.oddsSource,matchId:match._id,fixture:`${match.homeTeamId?.name||'Home'} vs ${match.awayTeamId?.name||'Away'}`,league:match.leagueId?.name||'',prediction:c.market,odds:c.odds,isPremium:c.premium,confidence:round(c.confidence,1),analysis:c.analysis,status:'published',publishedAt:new Date(),systemGenerated:true,source:'ensemble',modelVersion:'ensemble-v2-expanded-markets',modelScore:round(c.probability*100,2),expectedValue:round(c.value,4),modelAgreement:round(c.modelAgreement,4),horizon});
-      created++; if(c.premium)premium++; else publicCount++;
-    }
-  }
-  return {horizon,matches:matches.length,created,premium,publicCount};
+  let created=0,premium=0,publicCount=0,aiMatches=0,aiSkipped=0,fallback=0;
+  // The AI budget (maxMatchesPerRun) goes to the earliest kickoffs; later matches use the ensemble and
+  // get an AI decision on a later run once they come within budget (e.g. the daily run on match day).
+  let aiBudget=ctx.settings.maxMatchesPerRun;
+  await mapPool(matches, ctx.settings.enabled ? ctx.settings.concurrency : 1, async(match)=>{
+    try{
+      const useAi=aiBudget>0; if(useAi) aiBudget--;
+      const r=await predictMatch(match,horizon,ctx,useAi);
+      if(r.existing) return;
+      created+=r.created.length; premium+=r.premium; publicCount+=r.publicCount;
+      if(r.skipped) aiSkipped++; else if(r.ai) aiMatches++; else fallback++;
+    }catch(e){console.error(`Prediction generation failed for match ${match._id}`,e);}
+  });
+  return {horizon,matches:matches.length,created,premium,publicCount,aiMatches,aiSkipped,fallback};
+}
+
+/** Admin: discard the unsettled system picks for a match and let the AI decide again. */
+export async function redecideMatch(matchId:string, horizon:Horizon){
+  const match:any=await Match.findById(matchId).select('status kickoff').lean();
+  if(!match) throw new Error('Match not found');
+  if(match.status!=='scheduled' || new Date(match.kickoff)<=new Date()) throw new Error('Only matches that have not kicked off can be re-decided.');
+  await Prediction.deleteMany({matchId,systemGenerated:true,source:'ensemble',horizon,status:'published'});
+  const { AiDecision } = await import('../models/AiDecision');
+  await AiDecision.deleteMany({matchId,kind:'selection'});
+  return generateMatchPredictions(matchId,horizon);
 }
 
 export async function generateDailyPredictions(date=new Date().toISOString().slice(0,10)){
