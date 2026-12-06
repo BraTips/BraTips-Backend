@@ -102,10 +102,31 @@ function parseFixtureId(id: string) {
   return { slug: m[1], eventId: m[2] };
 }
 
-async function scoreboard(slug: string, dates: string, ttlMs = 30000) {
-  const data = await getJson(`${SITE}/${slug}/scoreboard?dates=${dates}&limit=1000`, ttlMs).catch((e) => { console.warn(`ESPN ${slug} scoreboard failed: ${e?.message || e}`); return null; });
+/** ESPN no longer accepts date ranges ("YYYYMMDD-YYYYMMDD"); expand a range into single days. */
+export function expandDates(dates: string, maxDays = 62): string[] {
+  const m = dates.match(/^(\d{8})-(\d{8})$/);
+  if (!m) return [dates];
+  const toDate = (v: string) => new Date(Date.UTC(+v.slice(0, 4), +v.slice(4, 6) - 1, +v.slice(6, 8)));
+  const out: string[] = [];
+  for (let d = toDate(m[1]), end = toDate(m[2]); d <= end && out.length < maxDays; d = new Date(d.getTime() + 86400000)) out.push(d.toISOString().slice(0, 10).replace(/-/g, ''));
+  return out;
+}
+
+async function scoreboardDay(slug: string, day: string, ttlMs: number) {
+  const data = await getJson(`${SITE}/${slug}/scoreboard?dates=${day}&limit=200`, ttlMs).catch((e) => { console.warn(`ESPN ${slug} ${day} scoreboard failed: ${e?.message || e}`); return null; });
   const league = data?.leagues?.[0];
   return (data?.events || []).map((ev: any) => toFixture(ev, slug, league));
+}
+
+async function scoreboard(slug: string, dates: string, ttlMs = 30000) {
+  const days = expandDates(dates);
+  if (days.length === 1) return scoreboardDay(slug, days[0], ttlMs);
+  const seen = new Set<string>(), out: any[] = [];
+  for (const day of days) {
+    for (const f of await scoreboardDay(slug, day, ttlMs)) { if (!seen.has(f.id)) { seen.add(f.id); out.push(f); } }
+    if (days.length > 7) await new Promise((r) => setTimeout(r, 120)); // be gentle on long backfills
+  }
+  return out;
 }
 
 async function allLeagues(dates: string, ttlMs = 30000) {

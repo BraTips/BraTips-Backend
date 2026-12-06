@@ -15,6 +15,7 @@ import { aiAdminRouter } from "./routes/aiAdmin";
 import { seoRouter } from "./routes/seo";
 import { matchesBoardRouter } from "./routes/matchesBoard";
 import { publicScrub } from "./middleware/publicScrub";
+import { corsAllowed } from "./config/cors";
 import { resultsRouter } from "./routes/results";
 import { telegramRouter } from "./routes/telegram";
 import { memberToolsRouter } from "./routes/memberTools";
@@ -24,7 +25,7 @@ import { errorHandler, notFound } from "./middleware/error";
 
 export const app=express();
 app.use(helmet());
-app.use(cors({ origin: (origin, cb) => { const local=/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin||''); if (!origin || local || [env.WEB_URL, env.ADMIN_URL].includes(origin)) return cb(null, true); return cb(new Error('CORS origin denied')); }, credentials: true }));
+app.use(cors({ origin: (origin, cb) => cb(null, corsAllowed(origin)), credentials: true }));
 app.post("/api/v1/billing/webhook", express.raw({type:"application/json", limit:"2mb"}), stripeWebhook);
 app.post("/api/v1/billing/paystack/webhook", express.raw({type:"application/json", limit:"2mb"}), paystackWebhook);
 app.use(express.json({limit:"1mb"}));

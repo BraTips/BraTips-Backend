@@ -8,6 +8,7 @@ const schema = z.object({
   ADMIN_BOOTSTRAP_EMAIL: z.string().email(), ADMIN_BOOTSTRAP_PASSWORD: z.string().min(12), ADMIN_BOOTSTRAP_NAME: z.string().min(2).max(100),
   STRIPE_SECRET_KEY: z.string().optional(), STRIPE_WEBHOOK_SECRET: z.string().optional(), STRIPE_CURRENCY: z.string().default('usd'), TIPSTER_REWARD_CURRENCY: z.string().default('usd'), STRIPE_PRICE_LITE_MONTHLY: z.string().optional(), STRIPE_PRICE_PREMIUM_MONTHLY: z.string().optional(), STRIPE_PRICE_LITE_YEARLY: z.string().optional(), STRIPE_PRICE_PREMIUM_YEARLY: z.string().optional(),
   FOOTBALL_LEAGUES: z.string().optional(),
+  CORS_ORIGINS: z.string().optional(),
   EMAIL_CONFIG_ENCRYPTION_KEY: z.string().min(32).optional(), CLOUDFLARE_ACCOUNT_ID: z.string().optional(), OPENAI_API_KEY: z.string().optional(), OPENAI_MODEL: z.string().default('gpt-5.6-luna'),
   SPORTS_ENGINE_URL: z.string().min(1).default('http://localhost:8000'), SPORTS_ENGINE_TOKEN: z.string().optional(), SPORTS_ENABLED: z.string().default('nba,nfl,mlb'), AI_TIPSTERS_ENABLED: z.string().default('true'),
   TELEGRAM_BOT_TOKEN: z.string().optional(),

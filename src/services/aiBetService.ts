@@ -629,7 +629,7 @@ export async function generateAllAccumulators(date = new Date().toISOString().sl
   const results: any[] = [];
   for (let count = 1; count <= 10; count++) {
     try { results.push(await generateAccumulator(date, count)); }
-    catch (e) { if (count === 1) throw e; console.warn(`Accumulator ${count}-selection generation skipped:`, e); }
+    catch (e) { if (count === 1) throw e; if (!/upcoming matches are required/.test(String((e as Error)?.message))) console.warn(`Accumulator ${count}-selection generation skipped: ${(e as Error)?.message}`); }
   }
   return results;
 }

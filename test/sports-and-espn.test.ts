@@ -107,3 +107,16 @@ test('matches board: 1X2 extraction, best pick and day range', async () => {
   const r = dayRange('2026-12-06');
   assert.equal(r.start.toISOString(), '2026-12-06T00:00:00.000Z'); assert.equal(r.end.toISOString(), '2026-12-07T00:00:00.000Z');
 });
+
+test('ESPN date ranges are expanded into single days', async () => {
+  const { expandDates } = await import('../src/services/espnFootball');
+  assert.deepEqual(expandDates('20261230-20270102'), ['20261230', '20261231', '20270101', '20270102']);
+  assert.deepEqual(expandDates('20261206'), ['20261206']);
+  assert.equal(expandDates('20260101-20261231').length, 62);
+});
+
+test('CORS accepts both www and bare forms of the site', async () => {
+  const { originVariants } = await import('../src/config/cors');
+  assert.deepEqual(originVariants('https://bratipsters.com/'), ['https://bratipsters.com', 'https://www.bratipsters.com']);
+  assert.deepEqual(originVariants('https://www.bratipsters.com'), ['https://www.bratipsters.com', 'https://bratipsters.com']);
+});

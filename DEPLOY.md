@@ -21,6 +21,7 @@ Add or update these variables on the backend service. It redeploys on save. Dele
 |---|---|
 | `OPENAI_API_KEY` | your OpenAI key |
 | `OPENAI_MODEL` | optional; check it with AI Control → Test connection |
+| `CORS_ORIGINS` | optional, extra site addresses allowed to call the API, comma-separated (for example a Vercel preview URL). The www and non-www forms of WEB_URL and ADMIN_URL are allowed automatically. |
 | `FOOTBALL_LEAGUES` | optional, comma-separated ESPN league codes. The default list includes the Ghana Premier League (`gha.1`); if you set this yourself, include `gha.1`. |
 | `SPORTS_ENGINE_URL` | the engine's URL, e.g. `https://bratips-sports-engine.onrender.com`, or its internal `host:port` |
 | `SPORTS_ENGINE_TOKEN` | the same value as on the engine |

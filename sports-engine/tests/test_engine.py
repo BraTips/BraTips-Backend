@@ -96,3 +96,19 @@ def test_nflverse_schedule_rows():
                        "home_score": [24, None], "away_score": [17, None]})
     out = sources.nfl_frame(df)
     assert len(out) == 1 and out.iloc[0].home == "LAR" and out.iloc[0].away == "WSH"
+
+
+def test_espn_events_requests_single_days_and_skips_failures(monkeypatch):
+    from datetime import date
+    from app import sources
+    calls = []
+
+    def fake_get(url, params=None, timeout=25):
+        calls.append(params["dates"])
+        if params["dates"] == "20261207":
+            raise RuntimeError("400 Bad Request")
+        return {"events": []}
+
+    monkeypatch.setattr(sources, "_get", fake_get)
+    assert sources.espn_events("nba", date(2026, 12, 6), date(2026, 12, 8)) == []
+    assert calls == ["20261206", "20261207", "20261208"]  # never a "start-end" range

@@ -16,6 +16,9 @@ import { removeLapsedMembers } from './telegramPremium';
 import { calculateRewardPeriod, currentMonthKey } from './rewardService';
 import { RewardPeriod } from '../models/RewardPeriod';
 
+/** Bet of the Day and accumulators need upcoming fixtures; when there are none yet, log one line instead of a stack trace. */
+const quietGenTop=(label:string)=>(e:any)=>{const m=String(e?.message||e);if(/upcoming matches are required/.test(m))console.warn(`${label} skipped: not enough upcoming matches yet`);else console.error(`${label} failed`,e);};
+
 export type SyncType = 'daily' | 'live';
 
 async function runSync(type: SyncType, date?: string){
@@ -98,8 +101,8 @@ export async function runWeeklySync(startDate?: string){
     await syncUpcomingOdds();
     const weekly=await generateWeeklyPredictions(weekStart);
     const daily=await generateDailyPredictions(weekStart);
-    await generateBetOfDay(weekStart).catch(e=>console.error('Weekly Bet of the Day generation failed',e));
-    await generateAllAccumulators(weekStart).catch(e=>console.error('Weekly accumulator generation failed',e));
+    await generateBetOfDay(weekStart).catch(quietGenTop('Weekly Bet of the Day'));
+    await generateAllAccumulators(weekStart).catch(quietGenTop('Weekly accumulators'));
     job.status='success';job.fetched=fetched;job.upserted=upserted;job.finishedAt=new Date();await job.save();
     console.log(`Weekly sync complete for ${weekStart}: ${fetched} fixtures, ${upserted} saved, ${weekly.created ?? 0} weekly predictions, ${daily.created ?? 0} daily predictions.`);
     return job;
@@ -246,8 +249,8 @@ export function startScheduler(){
     await syncUpcomingOdds();
     await generateDailyPredictions(today);
     await generateWeeklyPredictions(today);
-    await generateBetOfDay(today).catch(e=>console.error('Startup Bet of the Day generation failed',e));
-    await generateAllAccumulators(today).catch(e=>console.error('Startup accumulator generation failed',e));
+    await generateBetOfDay(today).catch(quietGenTop('Startup Bet of the Day'));
+    await generateAllAccumulators(today).catch(quietGenTop('Startup accumulators'));
   }catch(e){console.error('Prediction engine warmup failed',e)}})();
   void syncRecentHistory();
 

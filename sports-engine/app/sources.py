@@ -86,11 +86,28 @@ def parse_odds(comp: dict) -> dict:
     return out
 
 
-def espn_events(sport: str, start: date, end: date) -> list[dict]:
+def espn_day_events(sport: str, day: date) -> list[dict]:
+    """One day of ESPN scoreboard events. ESPN rejects date ranges, so every request is a single day.
+    A failing day returns no events instead of failing the whole slate."""
     cfg = SPORTS[sport]
-    data = _get(f"{ESPN}/{cfg.espn_path}/scoreboard", {"dates": f"{start:%Y%m%d}-{end:%Y%m%d}", "limit": 1000})
+    try:
+        data = _get(f"{ESPN}/{cfg.espn_path}/scoreboard", {"dates": f"{day:%Y%m%d}", "limit": 200})
+    except Exception as e:  # noqa: BLE001
+        log.warning("ESPN %s %s scoreboard failed: %s", sport, day, e)
+        return []
+    return data.get("events", [])
+
+
+def espn_events(sport: str, start: date, end: date) -> list[dict]:
+    events, seen, day = [], set(), start
+    while day <= end:
+        for ev in espn_day_events(sport, day):
+            if ev.get("id") not in seen:
+                seen.add(ev.get("id"))
+                events.append(ev)
+        day += timedelta(days=1)
     games = []
-    for ev in data.get("events", []):
+    for ev in events:
         comp = (ev.get("competitions") or [{}])[0]
         teams = {c.get("homeAway"): c for c in comp.get("competitors", [])}
         if "home" not in teams or "away" not in teams:
