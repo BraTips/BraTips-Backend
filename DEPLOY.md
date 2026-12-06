@@ -21,7 +21,7 @@ Add or update these variables on the backend service. It redeploys on save. Dele
 |---|---|
 | `OPENAI_API_KEY` | your OpenAI key |
 | `OPENAI_MODEL` | optional; check it with AI Control → Test connection |
-| `FOOTBALL_LEAGUES` | optional, comma-separated ESPN league codes |
+| `FOOTBALL_LEAGUES` | optional, comma-separated ESPN league codes. The default list includes the Ghana Premier League (`gha.1`); if you set this yourself, include `gha.1`. |
 | `SPORTS_ENGINE_URL` | the engine's URL, e.g. `https://bratips-sports-engine.onrender.com`, or its internal `host:port` |
 | `SPORTS_ENGINE_TOKEN` | the same value as on the engine |
 | `PAYSTACK_SECRET_KEY` | `sk_live_...` |
@@ -36,6 +36,24 @@ Add or update these variables on the backend service. It redeploys on save. Dele
 
 Dashboard → Settings → API Keys & Webhooks → Webhook URL:
 `https://<your-backend>.onrender.com/api/v1/billing/paystack/webhook`
+
+## 3b. Premium passes (mobile money)
+
+Admin → **Premium & passes** sets the pass prices (defaults: Day GHS 10, Week GHS 35, 30 days GHS 99). They use the same Paystack key and webhook as subscriptions. Nothing else to configure. Paystack offers mobile money and card at checkout; each pass adds days of Premium on top of any time the member already has.
+
+## 3c. Premium Telegram channel
+
+1. Create a private Telegram group or channel for Premium members.
+2. Add your bot (same `TELEGRAM_BOT_TOKEN` as the public channel) as an admin with **Invite users** and **Ban users**.
+3. Admin → **Premium & passes**: paste the chat id (starts with `-100`), switch the channel on, **Save**, then **Connect bot**.
+
+Members tap **Join Premium Telegram** on the Premium page; the bot approves their join request only while Premium is active and removes lapsed members every hour.
+
+## 3d. Picks lock at kick-off, results and auto-pause
+
+- Once a published pick's match kicks off, its selection, odds and match can't be changed (API returns 409). Settlement still works.
+- The public **Results** page (`/results`) shows profit, win rate and return by month, market and competition.
+- Admin → **AI performance** shows the same per market and competition. The auto-pause rule (default: return of -15% or worse over 60 days with at least 40 picks) is checked daily at 03:00 GMT; paused markets stop being published until you resume them.
 
 ## 4. Vercel (both projects)
 

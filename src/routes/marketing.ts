@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { getMarketingSettings, MarketingPost, MarketingSettings } from '../models/Marketing';
 import { Referral } from '../models/Referral';
 import { User } from '../models/User';
+import { connectWebhook, removeLapsedMembers, webhookInfo } from '../services/telegramPremium';
 import { postToTelegram, previewPost, sendDigests, sendExpiryReminders, sendTelegram, telegramConfigured, verifyUnsubscribe, postStreaks } from '../services/marketingService';
 
 export const marketingAdminRouter = Router();
@@ -13,14 +14,18 @@ const settingsBody = z.object({
   telegramEnabled: z.boolean().optional(), telegramChannel: z.string().trim().max(120).optional().or(z.literal('')),
   morningHourUtc: z.coerce.number().int().min(0).max(23).optional(), resultsHourUtc: z.coerce.number().int().min(0).max(23).optional(),
   morningPickCount: z.coerce.number().int().min(1).max(10).optional(), streakThreshold: z.coerce.number().int().min(3).max(20).optional(),
-  digestEnabled: z.boolean().optional(), digestHourUtc: z.coerce.number().int().min(0).max(23).optional(), remindersEnabled: z.boolean().optional()
+  digestEnabled: z.boolean().optional(), digestHourUtc: z.coerce.number().int().min(0).max(23).optional(), remindersEnabled: z.boolean().optional(),
+  premiumChannelEnabled: z.boolean().optional(), premiumChatId: z.string().trim().max(60).optional().or(z.literal('')), premiumChannelName: z.string().trim().max(60).optional()
 });
 
 marketingAdminRouter.get('/settings', async (_req, res, next) => { try { res.json({ data: await getMarketingSettings() }); } catch (e) { next(e); } });
 marketingAdminRouter.put('/settings', async (req, res, next) => {
   try {
     const body = settingsBody.parse(req.body); await getMarketingSettings();
-    res.json({ data: await MarketingSettings.findOneAndUpdate({ key: 'global' }, { $set: { ...body, telegramChannel: body.telegramChannel || undefined } }, { new: true }) });
+    // Only touch fields that were sent; an empty string clears a text field.
+    const $set: Record<string, unknown> = {}, $unset: Record<string, 1> = {};
+    for (const [k, v] of Object.entries(body)) { if (v === undefined) continue; if (v === '') $unset[k] = 1; else $set[k] = v; }
+    res.json({ data: await MarketingSettings.findOneAndUpdate({ key: 'global' }, { ...(Object.keys($set).length ? { $set } : {}), ...(Object.keys($unset).length ? { $unset } : {}) }, { new: true }) });
   } catch (e) { next(e); }
 });
 
@@ -74,3 +79,19 @@ unsubscribeRouter.post('/unsubscribe', async (req, res, next) => {
     res.json({ data: { unsubscribed: true } });
   } catch (e) { next(e); }
 });
+
+// Premium Telegram channel: connect the bot's webhook, check it, and remove lapsed members on demand.
+marketingAdminRouter.post('/premium-channel/connect', async (req, res, next) => {
+  try {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol).split(',')[0];
+    res.json({ data: await connectWebhook(`${proto}://${req.get('host')}`) });
+  } catch (e) { next(e); }
+});
+marketingAdminRouter.get('/premium-channel/status', async (_req, res, next) => {
+  try {
+    const members = await User.countDocuments({ telegramUserId: { $exists: true, $ne: null } });
+    let webhook: any = null; try { webhook = await webhookInfo(); } catch (e) { webhook = { error: (e as Error).message }; }
+    res.json({ data: { members, webhook: webhook && { url: webhook.url, pending: webhook.pending_update_count, lastError: webhook.last_error_message, error: webhook.error } } });
+  } catch (e) { next(e); }
+});
+marketingAdminRouter.post('/premium-channel/sweep', async (_req, res, next) => { try { res.json({ data: await removeLapsedMembers() }); } catch (e) { next(e); } });

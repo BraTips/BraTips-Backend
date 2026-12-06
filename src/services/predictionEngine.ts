@@ -4,6 +4,7 @@ import { OddsSnapshot } from '../models/OddsSnapshot';
 import { fetchFixtures } from './providerService';
 import { aiSelectForMatch } from './aiPredictionService';
 import { getAiSettings, type IAiSettings } from '../models/AiSettings';
+import { isPaused } from '../utils/markets';
 import { mapPool } from './openaiClient';
 
 export type Horizon = 'daily' | 'weekly';
@@ -353,6 +354,9 @@ async function predictMatch(match:any, horizon:Horizon, ctx:GenerationContext, u
   const eg=expectedGoals(match,ctx.stats,ctx.league); const pm=poissonMarkets(eg.home,eg.away); const ep=eloProbabilities(match,ctx.elo);
   let candidates=chooseCandidates(match,odds,pm,ep);
   if(!candidates.length) candidates=[fallbackCandidate(match,pm)];
+  // Markets paused in the admin panel (by hand or by the auto-pause rule) are never published.
+  candidates=candidates.filter(c=>!isPaused(ctx.settings.pausedMarkets,c.market,match.leagueId?.name));
+  if(!candidates.length) return {created:[] as any[], premium:0, publicCount:0, ai:false, skipped:true, existing:false};
 
   const ai=useAi ? await aiSelectForMatch(match,candidates,raw,horizon,ctx.settings) : null;
   if(ai?.skipped && ctx.settings.respectSkips) return {created:[] as any[], premium:0, publicCount:0, ai:true, skipped:true, existing:false};

@@ -11,6 +11,9 @@ export interface IMarketingSettings extends Document {
   digestEnabled: boolean;
   digestHourUtc: number;
   remindersEnabled: boolean;
+  premiumChannelEnabled: boolean;
+  premiumChatId?: string;
+  premiumChannelName?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -26,7 +29,11 @@ const settings = new Schema<IMarketingSettings>({
   streakThreshold: { type: Number, default: 5, min: 3, max: 20 },
   digestEnabled: { type: Boolean, default: false },
   digestHourUtc: { type: Number, default: 7, min: 0, max: 23 },
-  remindersEnabled: { type: Boolean, default: true }
+  remindersEnabled: { type: Boolean, default: true },
+  // Private Premium group or channel (numeric id, -100...). The bot must be an admin that can invite and ban users.
+  premiumChannelEnabled: { type: Boolean, default: false },
+  premiumChatId: { type: String, trim: true },
+  premiumChannelName: { type: String, trim: true, default: 'BraTipsters Premium' }
 }, { timestamps: true });
 export const MarketingSettings = model<IMarketingSettings>('MarketingSettings', settings);
 export async function getMarketingSettings() {

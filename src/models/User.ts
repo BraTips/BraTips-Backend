@@ -6,7 +6,7 @@ export type UserStatus = "active" | "suspended";
 export interface IUser extends Document {
   email: string; passwordHash: string; name: string;
   role: UserRole; status: UserStatus; seeded?: boolean;
-  referralCode?: string; referredBy?: import('mongoose').Types.ObjectId; premiumUntil?: Date; marketingOptIn?: boolean; lastDigestAt?: Date; createdAt: Date; updatedAt: Date;
+  referralCode?: string; referredBy?: import('mongoose').Types.ObjectId; premiumUntil?: Date; marketingOptIn?: boolean; lastDigestAt?: Date; telegramUserId?: string; telegramUsername?: string; telegramJoinedAt?: Date; favoriteTeams?: import('mongoose').Types.ObjectId[]; favoriteLeagues?: import('mongoose').Types.ObjectId[]; monthlyStakeLimit?: number; pendingStakeLimit?: number; pendingLimitAt?: Date; breakUntil?: Date; createdAt: Date; updatedAt: Date;
 }
 const schema = new Schema<IUser>({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
@@ -21,6 +21,20 @@ const schema = new Schema<IUser>({
   premiumUntil: { type: Date, index: true },
   // Opt-in only: morning digest emails.
   marketingOptIn: { type: Boolean, default: false, index: true },
-  lastDigestAt: Date
+  lastDigestAt: Date,
+  // Premium Telegram channel membership, set when the bot approves the user's join request.
+  telegramUserId: { type: String, index: true, sparse: true },
+  telegramUsername: String,
+  telegramJoinedAt: Date,
+  // Alerts when a pick is published for these teams or competitions.
+  favoriteTeams: [{ type: Schema.Types.ObjectId, ref: 'Team' }],
+  favoriteLeagues: [{ type: Schema.Types.ObjectId, ref: 'League' }],
+  // Safer betting: a monthly cap on stakes logged in My bets, and a self-set break.
+  monthlyStakeLimit: { type: Number, min: 0 },
+  pendingStakeLimit: { type: Number, min: 0 },
+  pendingLimitAt: Date,
+  breakUntil: Date
 }, { timestamps: true });
+schema.index({ favoriteTeams: 1 });
+schema.index({ favoriteLeagues: 1 });
 export const User = model<IUser>("User", schema);

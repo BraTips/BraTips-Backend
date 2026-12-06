@@ -5,6 +5,7 @@ import { StripeEvent } from '../models/StripeEvent';
 import { User } from '../models/User';
 import { SubscriptionRevenue } from '../models/SubscriptionRevenue';
 import { recordSubscriptionRevenue } from './rewardService';
+import { applyPassCharge, isPassCharge } from './passService';
 
 /**
  * Paystack subscriptions.
@@ -98,6 +99,7 @@ export async function verifyPaystackTransaction(reference: string, userId: strin
   const data = await paystack(`/transaction/verify/${encodeURIComponent(reference)}`);
   if (data?.status !== 'success') return { active: false, status: data?.status };
   if (String(data?.metadata?.userId || '') !== String(userId)) throw new Error('This payment does not belong to your account.');
+  if (isPassCharge(data)) { const r: any = await applyPassCharge(data); return { active: true, pass: true, days: Number(data.metadata.days), premiumUntil: r?.premiumUntil }; }
   const sub = await upsertFromCharge(data);
   if (sub) await recordRevenue(data, sub);
   return { active: Boolean(sub), subscription: sub };
@@ -140,7 +142,9 @@ export async function handlePaystackEvent(event: any, rawBody: Buffer) {
   if (token === 'BUSY') return { duplicate: true, busy: true };
   const data = event.data || {};
   try {
-    if (event.event === 'charge.success') {
+    if (event.event === 'charge.success' && isPassCharge(data)) {
+      await applyPassCharge(data);
+    } else if (event.event === 'charge.success') {
       const sub = await upsertFromCharge(data);
       if (sub) await recordRevenue(data, sub);
     }

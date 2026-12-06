@@ -2,6 +2,7 @@ import { env } from '../config/env';
 import { SportGame, type SportKey } from '../models/SportGame';
 import { Prediction } from '../models/Prediction';
 import { AiDecision } from '../models/AiDecision';
+import { isPaused } from '../utils/markets';
 import { getAiSettings } from '../models/AiSettings';
 import { callJsonSchema, mapPool, openAIConfigured } from './openaiClient';
 import { applyAiSelection, SELECTION_SCHEMA, type AiSelectionOutput } from './aiPredictionService';
@@ -131,7 +132,8 @@ export async function generateSportPredictions(sport: SportKey, horizon: 'daily'
     const game: any = await upsertGame(raw);
     if (raw.status !== 'scheduled' || !raw.candidates?.length || new Date(raw.kickoff) <= new Date()) return;
     if (await Prediction.exists({ gameId: game._id, systemGenerated: true, horizon })) return;
-    const cands = (raw.candidates as EngineCandidate[]).map((c) => toCandidate(game, c));
+    const cands = (raw.candidates as EngineCandidate[]).map((c) => toCandidate(game, c)).filter((c) => !isPaused(settings.pausedMarkets, c.market, game.league));
+    if (!cands.length) { skipped++; return; }
     const metaByMarket = new Map(cands.map((c) => [c.market, c.meta]));
     const useAi = aiBudget > 0; if (useAi) aiBudget--;
     const ai = useAi ? await aiSelectForGame(game, raw, cands, horizon) : null;

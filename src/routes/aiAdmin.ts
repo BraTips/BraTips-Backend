@@ -8,6 +8,8 @@ import { env } from '../config/env';
 import { callJsonSchema, lastOpenAIError, openAIConfigured } from '../services/openaiClient';
 import { redecideMatch } from '../services/predictionEngine';
 import { runLineupChecks } from '../services/aiPredictionService';
+import { aiPerformance, runAutoPause } from '../services/aiPerformanceService';
+import { MARKET_CATEGORIES } from '../utils/markets';
 
 export const aiAdminRouter = Router();
 aiAdminRouter.use(requireAuth, requireRole('admin'));
@@ -93,3 +95,32 @@ aiAdminRouter.post('/redecide/:matchId', async (req, res, next) => {
 });
 
 aiAdminRouter.post('/lineup-checks/run', async (_req, res, next) => { try { res.json({ data: await runLineupChecks() }); } catch (e) { next(e); } });
+
+// Performance and market pauses.
+aiAdminRouter.get('/performance', async (req, res, next) => {
+  try { res.json({ data: await aiPerformance(Math.min(Math.max(Number(req.query.days) || 60, 7), 365)) }); } catch (e) { next(e); }
+});
+const pauseBody = z.object({ category: z.enum(MARKET_CATEGORIES as [string, ...string[]]), league: z.string().trim().max(120).optional().or(z.literal('')) });
+aiAdminRouter.post('/pauses', async (req, res, next) => {
+  try {
+    const b = pauseBody.parse(req.body); const s = await getAiSettings();
+    if (!s.pausedMarkets.some((p) => p.category === b.category && (p.league || '') === (b.league || ''))) {
+      s.pausedMarkets.push({ category: b.category, league: b.league || undefined, auto: false, pausedAt: new Date(), reason: 'Paused by an admin' } as any); await s.save();
+    }
+    res.json({ data: s.pausedMarkets });
+  } catch (e) { next(e); }
+});
+aiAdminRouter.post('/pauses/resume', async (req, res, next) => {
+  try {
+    const b = pauseBody.parse(req.body); const s = await getAiSettings();
+    s.pausedMarkets = s.pausedMarkets.filter((p) => !(p.category === b.category && (p.league || '') === (b.league || ''))) as any; await s.save();
+    res.json({ data: s.pausedMarkets });
+  } catch (e) { next(e); }
+});
+aiAdminRouter.put('/auto-pause', async (req, res, next) => {
+  try {
+    const b = z.object({ autoPauseEnabled: z.boolean().optional(), autoPauseMinPicks: z.coerce.number().int().min(10).max(1000).optional(), autoPauseRoi: z.coerce.number().min(-100).max(0).optional(), autoPauseDays: z.coerce.number().int().min(14).max(365).optional() }).parse(req.body);
+    res.json({ data: await AiSettings.findOneAndUpdate({ key: 'global' }, { $set: b }, { new: true, upsert: true }) });
+  } catch (e) { next(e); }
+});
+aiAdminRouter.post('/auto-pause/run', async (_req, res, next) => { try { res.json({ data: await runAutoPause() }); } catch (e) { next(e); } });

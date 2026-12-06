@@ -188,7 +188,7 @@ export async function sendDigests(limit = 500) {
   const settings = await getMarketingSettings();
   if (!settings.digestEnabled) return { sent: 0 };
   const start = new Date(); start.setUTCHours(0, 0, 0, 0);
-  const users: any[] = await User.find({ marketingOptIn: true, status: 'active', $or: [{ lastDigestAt: { $lt: start } }, { lastDigestAt: { $exists: false } }] }).select('_id name email').limit(limit).lean();
+  const users: any[] = await User.find({ marketingOptIn: true, status: 'active', breakUntil: { $not: { $gt: new Date() } }, $or: [{ lastDigestAt: { $lt: start } }, { lastDigestAt: { $exists: false } }] }).select('_id name email').limit(limit).lean();
   if (!users.length) return { sent: 0 };
   const { picks, premiumCount } = await todaysPicks(5);
   if (!picks.length) return { sent: 0, reason: 'no picks yet' };
@@ -217,9 +217,10 @@ export async function sendExpiryReminders() {
   let sent = 0;
   for (const t of targets) {
     if (t.end && await Subscription.exists({ userId: t.userId, status: 'active', currentPeriodEnd: { $gt: soon } })) continue;
+    if (await User.exists({ _id: t.userId, breakUntil: { $gt: now } })) continue; // no renewal nudges during a self-set break
     const r = await once(`reminder:${t.userId}:${t.end.toISOString().slice(0, 10)}`, 'reminder', 'in-app', async () => {
       const days = Math.max(1, Math.ceil((t.end.getTime() - now.getTime()) / 86400000));
-      await notify(t.userId, { type: 'system', title: `Premium ends in ${days} day${days === 1 ? '' : 's'}`, message: 'Renew to keep Premium picks and full AI reasoning. Mobile money payments don\'t renew automatically.', link: '/subscription' });
+      await notify(t.userId, { type: 'system', title: `Premium ends in ${days} day${days === 1 ? '' : 's'}`, message: 'Renew to keep Premium picks and full AI reasoning. Mobile money payments don\'t renew automatically: a pass tops you up in one step.', link: '/subscription' });
       const user: any = await User.findById(t.userId).select('email name').lean();
       if (user?.email) await sendEmail(user.email, `Your BraTipsters Premium ends in ${days} day${days === 1 ? '' : 's'}`, emailShell('Premium is ending soon', `<p style="font-size:15px;line-height:24px">Hi ${escapeHtml(user.name || '')},</p><p style="font-size:15px;line-height:24px;color:#475467">Your Premium access ends on <strong>${t.end.toUTCString().slice(0, 16)}</strong>. Mobile money payments don't renew automatically, so renew before then to keep Premium picks.</p><p><a href="${site()}/subscription" style="background:#e8245c;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;display:inline-block">Renew Premium</a></p>`));
       return { recipients: 1 };

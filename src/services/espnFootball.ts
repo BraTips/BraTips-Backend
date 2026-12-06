@@ -13,7 +13,7 @@ const SITE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const STANDINGS = 'https://site.api.espn.com/apis/v2/sports/soccer';
 
 export const DEFAULT_LEAGUES = [
-  'eng.1', 'eng.2', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'ned.1', 'por.1', 'sco.1', 'bel.1', 'tur.1',
+  'gha.1', 'eng.1', 'eng.2', 'esp.1', 'ita.1', 'ger.1', 'fra.1', 'ned.1', 'por.1', 'sco.1', 'bel.1', 'tur.1',
   'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'usa.1', 'mex.1', 'bra.1', 'arg.1', 'ksa.1',
   'caf.champions', 'fifa.world', 'uefa.euro', 'caf.nations', 'conmebol.libertadores'
 ];

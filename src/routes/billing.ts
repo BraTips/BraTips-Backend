@@ -1,10 +1,14 @@
 import { Router } from 'express';
-import { requireAuth, type AuthRequest } from '../middleware/auth';
+import { requireAuth, requireRole, type AuthRequest } from '../middleware/auth';
+import { z } from 'zod';
+import { BillingSettings, getBillingSettings } from '../models/BillingSettings';
 import { Subscription } from '../models/Subscription';
 import { StripeEvent } from '../models/StripeEvent';
 import { createCheckout, createPortal, handleStripeEvent, plans, verifyStripeSignature } from '../services/stripeService';
 import { env } from '../config/env';
 import { User } from '../models/User';
+import { createPassCheckout, listPasses } from '../services/passService';
+import { PassPurchase } from '../models/PassPurchase';
 import { createPaystackCheckout, createPaystackManageLink, handlePaystackEvent, paystackEnabled, paystackPlanPrices, paystackPlans, verifyPaystackSignature, verifyPaystackTransaction } from '../services/paystackService';
 
 export const billingRouter=Router();
@@ -37,6 +41,16 @@ billingRouter.post('/portal',requireAuth,async(req:AuthRequest,res,next)=>{try{
   const latest=await Subscription.findOne({userId:req.user!.id}).sort({createdAt:-1});
   if(latest?.provider==='paystack') return res.json({data:await createPaystackManageLink(req.user!.id)});
   const returnUrl=String(req.body?.returnUrl||`${env.WEB_URL}/subscription`);const session=await createPortal(req.user!.id,returnUrl);res.json({data:{url:session.url}});
+}catch(e){next(e)}});
+
+// Premium passes: one-off mobile money or card payments that add days of Premium.
+billingRouter.get('/passes',async(_req,res,next)=>{try{res.json({data:await listPasses()});}catch(e){next(e)}});
+billingRouter.post('/passes/checkout',requireAuth,async(req:AuthRequest,res,next)=>{try{
+  const days=Number(req.body?.days); if(!Number.isInteger(days)||days<1||days>366) return res.status(400).json({message:'Choose a pass'});
+  res.json({data:await createPassCheckout(req.user!.id,days,`${env.WEB_URL}/subscription?pass=1`)});
+}catch(e){next(e)}});
+billingRouter.get('/passes/mine',requireAuth,async(req:AuthRequest,res,next)=>{try{
+  res.json({data:await PassPurchase.find({userId:req.user!.id}).sort({createdAt:-1}).limit(20).select('days amount currency channel premiumUntil createdAt').lean()});
 }catch(e){next(e)}});
 
 // Paystack redirects back with ?reference=...; the page calls this to activate access immediately.
@@ -79,3 +93,18 @@ export async function paystackWebhook(req:any,res:any){
     return res.status(/signature|raw request body|secret/i.test(message)?400:500).json({message});
   }
 }
+
+/** Admin: Premium pass prices and recent pass sales. */
+export const billingAdminRouter=Router();
+billingAdminRouter.use(requireAuth,requireRole('admin'));
+billingAdminRouter.get('/passes',async(_req,res,next)=>{try{
+  const [settings,recent,totals]=await Promise.all([getBillingSettings(),PassPurchase.find().sort({createdAt:-1}).limit(25).populate('userId','name email').lean(),
+    PassPurchase.aggregate([{$match:{createdAt:{$gte:new Date(Date.now()-30*86400000)}}},{$group:{_id:'$days',count:{$sum:1},amount:{$sum:'$amount'}}}])]);
+  res.json({data:{settings,recent,last30Days:totals,currency:env.PAYSTACK_CURRENCY.toUpperCase(),paystackConfigured:Boolean(env.PAYSTACK_SECRET_KEY)}});
+}catch(e){next(e)}});
+billingAdminRouter.put('/passes',async(req,res,next)=>{try{
+  const b=z.object({passesEnabled:z.boolean(),passes:z.array(z.object({days:z.coerce.number().int().min(1).max(366),price:z.coerce.number().min(1).max(100000),label:z.string().trim().min(1).max(40),enabled:z.boolean()})).max(6)}).parse(req.body);
+  if(new Set(b.passes.map(p=>p.days)).size!==b.passes.length) return res.status(400).json({message:'Each pass needs a different number of days.'});
+  await getBillingSettings();
+  res.json({data:await BillingSettings.findOneAndUpdate({key:'default'},{$set:b},{new:true})});
+}catch(e){next(e)}});
