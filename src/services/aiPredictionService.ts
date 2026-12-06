@@ -10,9 +10,9 @@ import type { Candidate } from './predictionEngine';
 /**
  * AI decision layer.
  *
- * The statistical ensemble (Dixon-Coles Poisson, Elo, Sportmonks, bookmaker odds) produces a list of
+ * The statistical ensemble (Dixon-Coles Poisson, Elo, bookmaker odds) produces a list of
  * priced candidate selections for each match. The AI then reviews those candidates together with
- * realtime context (recent form, head-to-head, odds movement, confirmed lineups, Sportmonks predictions)
+ * realtime context (recent form, head-to-head, odds movement, confirmed lineups)
  * and decides which selections are published, which are Premium, the final probability (within a
  * guardrail around the ensemble) and the written analysis users see.
  *
@@ -54,8 +54,8 @@ export const SELECTION_SCHEMA = {
 const SELECTION_SYSTEM = `You are the head football analyst for BraTipsters. You make the final decision on which predictions are published for one match.
 
 You receive:
-- "candidates": every priced selection the statistical ensemble produced. Each has an id, market, odds, oddsSource ("bookmaker" or "model-fair"), and model probabilities (ensemble, poisson, elo, sportmonks, market-implied), expected value and model agreement.
-- "context": realtime data — recent form for both teams, head-to-head, odds movement, confirmed lineups when available, and league position data when available.
+- "candidates": every priced selection the statistical ensemble produced. Each has an id, market, odds, oddsSource ("bookmaker" or "model-fair"), and model probabilities (ensemble, poisson, elo, market-implied), expected value and model agreement.
+- "context": realtime data — recent form for both teams, head-to-head, odds movement, confirmed lineups when available.
 
 Rules:
 1. Only choose candidateIds from the list. Never invent a market or odds.
@@ -144,7 +144,7 @@ async function oddsMovement(matchId: any) {
     .map((o) => ({ market: o.marketName, label: o.label, from: o.previousValue, to: o.value, movementPct: round(Number(o.movementPct), 1) }));
 }
 
-/** Extracts confirmed starting XIs from a Sportmonks fixture payload (type_id 11 = starting lineup). */
+/** Extracts confirmed starting XIs from a fixture payload (type_id 11 = starting lineup). */
 export function lineupsFromRaw(raw: any) {
   const lineups: any[] = Array.isArray(raw?.lineups) ? raw.lineups : [];
   if (!lineups.length) return null;
@@ -159,11 +159,6 @@ export function lineupsFromRaw(raw: any) {
   return Object.keys(out).length ? out : null;
 }
 
-function sportmonksPredictionsSummary(raw: any) {
-  const rows: any[] = Array.isArray(raw?.predictions) ? raw.predictions : [];
-  return rows.slice(0, 8).map((r) => ({ type: r?.type?.name || r?.type?.developer_name, values: r?.predictions })).filter((x) => x.type);
-}
-
 export async function buildMatchContext(match: any, raw: any) {
   const kickoff = new Date(match.kickoff);
   const [homeForm, awayForm, h2h, movement] = await Promise.all([
@@ -175,7 +170,6 @@ export async function buildMatchContext(match: any, raw: any) {
     kickoff: kickoff.toISOString(),
     homeForm, awayForm, headToHead: h2h, oddsMovement: movement,
     lineups: lineupsFromRaw(raw),
-    sportmonksPredictions: sportmonksPredictionsSummary(raw),
     dataQuality: { homeGames: homeForm.length, awayGames: awayForm.length, h2hGames: h2h.length }
   };
 }
@@ -189,7 +183,6 @@ function candidatePayload(candidates: Candidate[]) {
       id, market: c.market, odds: c.odds, oddsSource: c.oddsSource,
       ensembleProbability: round(c.probability, 3),
       poisson: round(c.modelScores.poisson, 3), elo: round(c.modelScores.elo, 3),
-      sportmonks: c.modelScores.sportmonks ? round(c.modelScores.sportmonks, 3) : null,
       marketImplied: c.oddsSource === 'bookmaker' ? round(c.implied, 3) : null,
       expectedValue: round(c.value, 3), modelAgreement: round(c.modelAgreement, 2), ensembleSuggestsPremium: c.premium
     };

@@ -14,7 +14,7 @@ const event = (state: string, completed = false, name = 'STATUS_SCHEDULED') => (
     odds: [{ provider: { name: 'ESPN BET', id: '58' }, overUnder: 2.5, overOdds: -120, underOdds: 100, homeTeamOdds: { moneyLine: 150 }, awayTeamOdds: { moneyLine: 170 }, drawOdds: { moneyLine: 230 } }] }]
 });
 
-test('ESPN events become Sportmonks-shaped fixtures the existing sync understands', () => {
+test('ESPN events become fixtures the existing sync understands', () => {
   const f: any = toFixture(event('pre'), 'eng.1', { name: 'English Premier League' });
   assert.equal(f.id, 'espn:eng.1:701');
   assert.equal(f.league.country.name, 'England');
@@ -29,7 +29,7 @@ test('ESPN events become Sportmonks-shaped fixtures the existing sync understand
   assert.equal(toFixture(event('pre', false, 'STATUS_POSTPONED'), 'eng.1').state.developer_name, 'POSTPONED');
 });
 
-test('ESPN odds convert to decimal 1X2 and goals lines in the Sportmonks odds format', () => {
+test('ESPN odds convert to decimal 1X2 and goals lines in the internal odds format', () => {
   assert.equal(toDecimal('+150'), 2.5); assert.equal(toDecimal(-200), 1.5); assert.equal(toDecimal('EVEN'), 2); assert.equal(toDecimal(''), undefined);
   const rows = flattenOdds({ data: oddsRows('espn:eng.1:701', event('pre').competitions[0].odds) });
   const by = Object.fromEntries(rows.map((r: any) => [r.label, r.value]));
@@ -72,4 +72,27 @@ test('engine candidates map to AI candidates and the fallback keeps one free and
 test('engine URL accepts Render private host:port or a full URL', () => {
   assert.equal(engineBaseUrl('bratips-sports-engine:10000'), 'http://bratips-sports-engine:10000');
   assert.equal(engineBaseUrl('https://bratips-sports-engine.onrender.com/'), 'https://bratips-sports-engine.onrender.com');
+});
+
+test('ESPN match summary becomes stats, lineups, events and odds (network mocked)', async () => {
+  const { fetchFixture, fetchFixtureOdds } = await import('../src/services/espnFootball');
+  const summary = {
+    header: { name: 'Arsenal at Chelsea', season: { year: 2026 }, league: { name: 'Premier League' }, competitions: [{ date: '2026-12-06T15:00Z', status: { type: { state: 'post', completed: true, name: 'STATUS_FULL_TIME' } },
+      competitors: [{ homeAway: 'home', score: '2', team: { id: '363', displayName: 'Chelsea' } }, { homeAway: 'away', score: '1', team: { id: '359', displayName: 'Arsenal' } }] }] },
+    boxscore: { teams: [{ team: { id: '363' }, statistics: [{ label: 'Possession', displayValue: '55' }] }, { team: { id: '359' }, statistics: [{ label: 'Possession', displayValue: '45' }] }] },
+    rosters: [{ team: { id: '363' }, roster: [{ starter: true, athlete: { displayName: 'Cole Palmer' }, jersey: '10' }, { starter: false, athlete: { displayName: 'Sub' } }] }],
+    keyEvents: [{ clock: { displayValue: "34'" }, type: { text: 'Goal' }, text: 'Goal!', team: { id: '363' }, participants: [{ athlete: { displayName: 'Cole Palmer' } }] }],
+    odds: [{ provider: { name: 'ESPN BET' }, overUnder: 2.5, homeTeamOdds: { moneyLine: -110 }, awayTeamOdds: { moneyLine: 250 }, drawOdds: { moneyLine: 260 } }]
+  };
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify(summary), { status: 200 })) as any;
+  try {
+    const f: any = (await fetchFixture('espn:eng.1:999')).data;
+    assert.deepEqual(f.statistics.map((s: any) => [s.location, s.type.name, s.data.value]), [['home', 'Possession', '55'], ['away', 'Possession', '45']]);
+    assert.deepEqual(f.lineups.filter((l: any) => l.type_id === 11).map((l: any) => l.player_name), ['Cole Palmer']);
+    assert.equal(f.events[0].minute, '34'); assert.equal(f.events[0].player_name, 'Cole Palmer');
+    assert.equal(f.state.developer_name, 'FT');
+    const odds = (await fetchFixtureOdds('espn:eng.1:999')).data.map((o: any) => [o.label, o.value]);
+    assert.deepEqual(odds.slice(0, 3), [['1', 1.909], ['X', 3.6], ['2', 3.5]]);
+  } finally { globalThis.fetch = original; }
 });

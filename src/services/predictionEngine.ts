@@ -1,7 +1,7 @@
 import { Match } from '../models/Match';
 import { Prediction } from '../models/Prediction';
 import { OddsSnapshot } from '../models/OddsSnapshot';
-import { fetchFixtures, fetchFixtureValueBets } from './providerService';
+import { fetchFixtures } from './providerService';
 import { aiSelectForMatch } from './aiPredictionService';
 import { getAiSettings, type IAiSettings } from '../models/AiSettings';
 import { mapPool } from './openaiClient';
@@ -200,35 +200,6 @@ function eloProbabilities(match:any,elo:EloMap){
   const pHome=sigmoid((eh+55-ea)/400); const draw=clamp(0.27-Math.abs(eh-ea)/6000,0.18,0.30); const home=(1-draw)*pHome, away=(1-draw)*(1-pHome); return {home,draw,away};
 }
 
-function sportmonksPrior(raw:any, type:string){
-  const rows=Array.isArray(raw?.predictions)?raw.predictions:[];
-  const normalise=(v:any)=>{const n=Number(v);return Number.isFinite(n)?(n>1?n/100:n):null};
-  for(const row of rows){
-    const name=String(row?.type?.name||row?.type?.developer_name||row?.type?.code||'').toLowerCase();
-    const p=row?.predictions||{};
-    if(type==='home' && /fulltime result probability/.test(name) && p.home!=null)return normalise(p.home);
-    if(type==='draw' && /fulltime result probability/.test(name) && p.draw!=null)return normalise(p.draw);
-    if(type==='away' && /fulltime result probability/.test(name) && p.away!=null)return normalise(p.away);
-    if(type==='btts' && /both teams to score/.test(name) && p.yes!=null)return normalise(p.yes);
-    if(type==='noBtts' && /both teams to score/.test(name) && p.no!=null)return normalise(p.no);
-    if(type==='over:2.5' && /over\/under 2\.5/.test(name)){ if(p.over!=null)return normalise(p.over); if(p.yes!=null)return normalise(p.yes); }
-    if(type==='under:2.5' && /over\/under 2\.5/.test(name)){ if(p.under!=null)return normalise(p.under); if(p.no!=null)return normalise(p.no); }
-    if(type==='1x' && /double chance/.test(name) && p['1X']!=null)return normalise(p['1X']);
-    if(type==='x2' && /double chance/.test(name) && p['X2']!=null)return normalise(p['X2']);
-    if(type==='12' && /double chance/.test(name) && p['12']!=null)return normalise(p['12']);
-  }
-  return null;
-}
-
-function valueBetFor(raw:any,type:string){
-  const rows=Array.isArray(raw?.data)?raw.data:[];
-  const betFor=(t:string)=>t==='home'?'1':t==='draw'?'X':t==='away'?'2':null;
-  const target=betFor(type); if(!target)return null;
-  const row=rows.find((x:any)=>String(x?.predictions?.bet||'').toUpperCase()===target);
-  if(!row)return null;
-  return {isValue:Boolean(row.predictions?.is_value),odd:Number(row.predictions?.odd||0),fairOdd:Number(row.predictions?.fair_odd||0)};
-}
-
 async function getOdds(matchId:any){
   const rows=await OddsSnapshot.find({matchId,mode:'pre-match'}).sort({recordedAt:-1}).limit(300).lean();
   const seen=new Set<string>(); return rows.filter((o:any)=>{const k=`${o.marketId||0}:${o.label}`;if(seen.has(k))return false;seen.add(k);return Number(o.value)>1;});
@@ -295,41 +266,37 @@ function isAdvancedMarket(type:string){
   return !['home','draw','away','1x','x2','12','over:1.5','under:3.5','over:2.5','under:2.5','btts','noBtts'].includes(type);
 }
 
-function buildCandidate(match:any, type:string, odd:any|undefined, mg:any, ep:any, sportRaw:any, valueBets:any):Candidate|null{
+function buildCandidate(match:any, type:string, odd:any|undefined, mg:any, ep:any):Candidate|null{
   const base=probabilityFor(type,mg);
   if(!Number.isFinite(base)||base<=0.025) return null;
   const eloBase=eloProbabilityFor(type,mg,ep);
-  const sm=sportmonksPrior(sportRaw,type);
   const oddsSource:OddsSource=odd?'bookmaker':'model-fair';
   const modelOnlyPremium=isAdvancedMarket(type) && (base>=0.42 || /^cs:/.test(type));
   const oddValue=odd ? Number(odd.value) : fairOdds(base,modelOnlyPremium);
   if(!Number.isFinite(oddValue)||oddValue<1.01) return null;
   if(oddsSource==='model-fair' && oddValue<1.18) return null;
   const market=1/oddValue;
-  const weights=sm!==null?[0.5,0.2,0.15,0.15]:[0.62,0.23,0,0.15];
-  let prob=base*weights[0]+eloBase*weights[1]+(sm??0)*weights[2]+market*weights[3];
+  let prob=base*0.62+eloBase*0.23+market*0.15;
   if(oddsSource==='model-fair') prob=base*0.72+eloBase*0.28;
   prob=clamp(prob,0.02,0.98);
   const value=oddsSource==='bookmaker' ? prob*oddValue-1 : 0;
   const agreement=clamp(1-Math.abs(base-eloBase)*2.2,0,1);
   const confidence=clamp(50+prob*35+agreement*10+(value>0.08?5:0)+(isAdvancedMarket(type)?2:0),50,95);
-  const vb=valueBetFor(valueBets,type);
   const premium=Boolean(
     modelOnlyPremium
-    || (vb?.isValue===true && oddValue>=1.7 && prob>=0.45)
     || (oddValue>=1.75 && prob>=0.48 && value>=0.04 && agreement>=0.65)
     || (isAdvancedMarket(type) && confidence>=66)
   );
-  return {match,market:typeLabel(type),marketType:type,odds:oddValue,oddsSource,probability:prob,implied:market,value,confidence,premium,modelAgreement:agreement,analysis:`Ensemble: Poisson ${round(base*100,1)}%, Elo ${round(eloBase*100,1)}%${sm!==null?`, Sportmonks ${round(sm*100,1)}%`:''}${oddsSource==='bookmaker'?`, market ${round(market*100,1)}%`:''}. Estimated value ${round(value*100,1)}%.`,modelScores:{poisson:base,elo:eloBase,sportmonks:sm??0,market}};
+  return {match,market:typeLabel(type),marketType:type,odds:oddValue,oddsSource,probability:prob,implied:market,value,confidence,premium,modelAgreement:agreement,analysis:`Ensemble: Poisson ${round(base*100,1)}%, Elo ${round(eloBase*100,1)}%${oddsSource==='bookmaker'?`, market ${round(market*100,1)}%`:''}. Estimated value ${round(value*100,1)}%.`,modelScores:{poisson:base,elo:eloBase,market}};
 }
 
-function chooseCandidates(match:any, odds:any[], mg:any, ep:any, sportRaw:any, valueBets:any):Candidate[]{
+function chooseCandidates(match:any, odds:any[], mg:any, ep:any):Candidate[]{
   const byType=new Map<string,any>();
   for(const o of odds){const t=labelType(o);if(t&&!byType.has(t))byType.set(t,o);}
   const out:Candidate[]=[];
   const types=new Set([...catalogTypes(mg),...byType.keys()]);
   for(const type of types){
-    const candidate=buildCandidate(match,type,byType.get(type),mg,ep,sportRaw,valueBets);
+    const candidate=buildCandidate(match,type,byType.get(type),mg,ep);
     if(candidate) out.push(candidate);
   }
   return out.sort((a,b)=>{
@@ -342,7 +309,7 @@ function fallbackCandidate(match:any, mg:any):Candidate {
   const marketType=mg.home>=mg.away && mg.home>=mg.draw ? 'home' : mg.away>=mg.home && mg.away>=mg.draw ? 'away' : '1x';
   const probability=probabilityFor(marketType,mg);
   const odds=fairOdds(probability,false);
-  return {match,market:typeLabel(marketType),marketType,odds,oddsSource:'model-fair',probability,implied:1/odds,value:0,confidence:round(50+probability*35,1),premium:false,modelAgreement:0.8,analysis:'Model-only selection. No bookmaker price was available when this prediction was generated.',modelScores:{poisson:probability,elo:probability,sportmonks:0,market:1/odds}};
+  return {match,market:typeLabel(marketType),marketType,odds,oddsSource:'model-fair',probability,implied:1/odds,value:0,confidence:round(50+probability*35,1),premium:false,modelAgreement:0.8,analysis:'Model-only selection. No bookmaker price was available when this prediction was generated.',modelScores:{poisson:probability,elo:probability,market:1/odds}};
 }
 
 function selectPredictions(candidates:Candidate[]){
@@ -366,15 +333,14 @@ function selectPredictions(candidates:Candidate[]){
   return selections.slice(0,3);
 }
 
-type GenerationContext = { stats:Map<string,TeamStats>; elo:EloMap; league:{home:number;away:number;total:number}; providerCache:Map<string,any>; valueBetCache:Map<string,any>; settings:IAiSettings };
+type GenerationContext = { stats:Map<string,TeamStats>; elo:EloMap; league:{home:number;away:number;total:number}; providerCache:Map<string,any>; settings:IAiSettings };
 
 async function providerData(match:any, ctx:GenerationContext){
-  let raw:any=null, valueBets:any=null;
-  if(!match.externalId) return {raw,valueBets};
+  let raw:any=null;
+  if(!match.externalId) return {raw};
   const dayKey=new Date(match.kickoff).toISOString().slice(0,10);
   try{ if(!ctx.providerCache.has(dayKey)) ctx.providerCache.set(dayKey, fetchFixtures(dayKey)); const payload=await ctx.providerCache.get(dayKey); raw=(payload?.data||[]).find((x:any)=>String(x.id)===String(match.externalId))||null; }catch{}
-  try{ const key=String(match.externalId); if(!ctx.valueBetCache.has(key)) ctx.valueBetCache.set(key, fetchFixtureValueBets(key)); valueBets=await ctx.valueBetCache.get(key); }catch{}
-  return {raw,valueBets};
+  return {raw};
 }
 
 /** Builds ensemble candidates for one match, lets the AI decide, and stores the published picks. */
@@ -383,9 +349,9 @@ async function predictMatch(match:any, horizon:Horizon, ctx:GenerationContext, u
   const already=await Prediction.exists({matchId:match._id,systemGenerated:true,source:'ensemble',horizon,status:{$in:['published','won','lost','void']}});
   if(already) return {created:[] as any[], premium:0, publicCount:0, ai:false, skipped:false, existing:true};
   const odds=await getOdds(match._id);
-  const {raw,valueBets}=await providerData(match,ctx);
+  const {raw}=await providerData(match,ctx);
   const eg=expectedGoals(match,ctx.stats,ctx.league); const pm=poissonMarkets(eg.home,eg.away); const ep=eloProbabilities(match,ctx.elo);
-  let candidates=chooseCandidates(match,odds,pm,ep,raw,valueBets);
+  let candidates=chooseCandidates(match,odds,pm,ep);
   if(!candidates.length) candidates=[fallbackCandidate(match,pm)];
 
   const ai=useAi ? await aiSelectForMatch(match,candidates,raw,horizon,ctx.settings) : null;
@@ -404,7 +370,7 @@ async function predictMatch(match:any, horizon:Horizon, ctx:GenerationContext, u
 async function generationContext(until:Date):Promise<GenerationContext>{
   const {stats,elo}=await buildHistoricalState(until);
   const historical:any[]=await Match.find({status:'finished',kickoff:{$lt:until}}).sort({kickoff:-1}).limit(10000).select('homeScore awayScore').lean();
-  return {stats,elo,league:leagueAverages(historical),providerCache:new Map(),valueBetCache:new Map(),settings:await getAiSettings()};
+  return {stats,elo,league:leagueAverages(historical),providerCache:new Map(),settings:await getAiSettings()};
 }
 
 export async function generateMatchPredictions(matchId:string, horizon:Horizon='daily'){

@@ -70,8 +70,7 @@ publicRouter.get("/matches/live", async (_req,res,next)=>{
     let data=await Match.find(liveMatchFilter()).populate("leagueId","name logo").populate("homeTeamId","name shortName logo").populate("awayTeamId","name shortName logo").sort({kickoff:1});
     // Livescore fallback makes the public Live tab work even if the background scheduler restarted.
     try { const payload=await fetchLiveFootball(); const fixtures=Array.isArray(payload?.data)?payload.data:[]; await syncLiveFixtures(fixtures); data=await Match.find(liveMatchFilter()).populate("leagueId","name logo").populate("homeTeamId","name shortName logo").populate("awayTeamId","name shortName logo").sort({kickoff:1}); } catch(e){ if(!data.length) throw e; console.error('Live fallback failed',e); }
-    // In-play prices are the live Sportmonks bookmaker feed. Expose them as BraTipsters Odds
-    // on the public site and prefer the freshest saved snapshot, falling back to Sportmonks.
+    // Prefer the freshest saved odds snapshot, falling back to the live provider feed.
     let enriched=await attachLatestOdds(data,'inplay');
     enriched=enriched.map((m:any)=>({...m,odds:bestPublicOdds(m.odds||[])}));
     for(const m of enriched){

@@ -1,4 +1,4 @@
-import { fetchLiveFootball, fetchFixtures, fetchFixturesBetween, syncFixtures, syncLiveFixtures, syncUpcomingOdds, useEspn } from './providerService';
+import { fetchLiveFootball, fetchFixtures, fetchFixturesBetween, syncFixtures, syncLiveFixtures, syncUpcomingOdds } from './providerService';
 import { backfillHistory } from './espnFootball';
 import { Match } from '../models/Match';
 import { SyncJob } from '../models/SyncJob';
@@ -90,7 +90,7 @@ export async function runWeeklySync(startDate?: string){
     const fixtures=Array.isArray(p?.data)?p.data:[];
     fetched=fixtures.length;
     upserted=await syncFixtures(fixtures);
-    if(fetched===0) throw new Error(`The football provider returned 0 fixtures for ${weekStart} to ${weekEnd}. Check FOOTBALL_PROVIDER / FOOTBALL_LEAGUES.`);
+    if(fetched===0) throw new Error(`The football provider returned 0 fixtures for ${weekStart} to ${weekEnd}. Check FOOTBALL_LEAGUES and that ESPN is reachable.`);
     await syncUpcomingOdds();
     const weekly=await generateWeeklyPredictions(weekStart);
     const daily=await generateDailyPredictions(weekStart);
@@ -199,7 +199,6 @@ async function catchUpCurrentWeek(){
 
 /** Fills the database with past results from the free provider so the models have history. */
 export async function runHistoryBackfill(days=365){
-  if(!useEspn()) throw new Error('History backfill is only needed for the free ESPN provider.');
   const running=await SyncJob.findOne({type:'manual',date:'history-backfill',status:'running',startedAt:{$gt:new Date(Date.now()-6*3600000)}});
   if(running) return running;
   const job=await SyncJob.create({type:'manual',status:'running',startedAt:new Date(),date:'history-backfill'});
@@ -211,31 +210,29 @@ export async function runHistoryBackfill(days=365){
   return job;
 }
 
-/** After switching to ESPN, future fixtures stored from Sportmonks never update again and would duplicate
- * the ESPN fixtures, so cancel them and void their unsettled picks (once, on start-up). */
-async function retireSportmonksFixtures(){
+/** Future fixtures stored by the old paid data provider never update again and would duplicate the ESPN
+ * fixtures, so cancel them and void their unsettled picks (runs on start-up; a no-op once cleaned). */
+async function retireLegacyFixtures(){
   try{
-    if(!useEspn()) return;
     const { Prediction } = await import('../models/Prediction');
     const stale=await Match.find({status:{$in:['scheduled','live']},kickoff:{$gte:new Date(Date.now()-24*3600000)},externalId:{$exists:true,$not:/^espn:/}}).select('_id').lean();
     if(!stale.length) return;
     const ids=stale.map((m:any)=>m._id);
     await Match.updateMany({_id:{$in:ids}},{$set:{status:'cancelled'}});
     const voided=await Prediction.updateMany({matchId:{$in:ids},status:'published'},{$set:{status:'void',resultAt:new Date(),profit:0}});
-    console.log(`Retired ${ids.length} Sportmonks fixtures after switching to ESPN; voided ${voided.modifiedCount} open picks.`);
-  }catch(e){console.error('Sportmonks fixture retirement failed',e)}
+    console.log(`Retired ${ids.length} legacy fixtures from the old data provider; voided ${voided.modifiedCount} open picks.`);
+  }catch(e){console.error('Legacy fixture retirement failed',e)}
 }
 
 async function backfillIfEmpty(){
   try{
-    if(!useEspn()) return;
     const finished=await Match.countDocuments({status:'finished',externalId:/^espn:/});
     if(finished<1500) { console.log(`Only ${finished} ESPN results stored; backfilling 365 days of history.`); await runHistoryBackfill(365); }
   }catch(e){console.error('History backfill check failed',e)}
 }
 
 export function startScheduler(){
-  void retireSportmonksFixtures().then(()=>backfillIfEmpty());
+  void retireLegacyFixtures().then(()=>backfillIfEmpty());
   // Prime the database immediately instead of waiting for the scheduled jobs.
   void catchUpCurrentWeek();
   void syncCoreDates();
@@ -269,9 +266,9 @@ export function startScheduler(){
   const historyRefresh=async()=>{try{await syncRecentHistory();}catch(e){console.error('History fixture refresh failed',e)}finally{setTimeout(historyRefresh,30*60*1000);}};
   setTimeout(historyRefresh,5*60*1000);
 
-  // The free ESPN feed is polled more gently than the paid Sportmonks API.
-  const odds=async()=>{try{await syncUpcomingOdds(useEspn()?40:80);}catch(e){console.error('Odds sync failed',e);}finally{setTimeout(odds,(useEspn()?10:2)*60*1000);}}; setTimeout(odds,20*1000);
-  const live=async()=>{try{await runSync('live');await settleFinishedResults();}catch(e){console.error('Live sync failed',e);}finally{setTimeout(live,(useEspn()?60:15)*1000);}}; setTimeout(live,10*1000);
+  // The free ESPN feed is polled gently: odds every 10 minutes, live scores every minute.
+  const odds=async()=>{try{await syncUpcomingOdds(40);}catch(e){console.error('Odds sync failed',e);}finally{setTimeout(odds,10*60*1000);}}; setTimeout(odds,20*1000);
+  const live=async()=>{try{await runSync('live');await settleFinishedResults();}catch(e){console.error('Live sync failed',e);}finally{setTimeout(live,60*1000);}}; setTimeout(live,10*1000);
   const lapsed=async()=>{try{if(paystackEnabled()) await expireLapsedPaystackSubscriptions();}catch(e){console.error('Paystack expiry sweep failed',e);}finally{setTimeout(lapsed,60*60*1000);}}; setTimeout(lapsed,2*60*1000);
   // NBA / NFL / MLB: refresh slates and AI picks every 3 hours, settle results every 20 minutes.
   const sports=async()=>{try{await runAllSports();}catch(e){console.error('Multi-sport generation failed',e);}finally{setTimeout(sports,3*60*60*1000);}}; setTimeout(sports,90*1000);

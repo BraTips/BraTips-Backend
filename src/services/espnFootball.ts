@@ -1,8 +1,7 @@
 /**
  * Free football data provider (no API key) built on ESPN's public site API.
  *
- * Every function returns data in the same shape the Sportmonks integration produced, so the existing
- * sync code, database models, prediction engine and research pages keep working unchanged.
+ * Every function returns data in the shape the database sync, prediction engine and research pages expect.
  *
  * External ids are self-describing so a fixture can be fetched again without a lookup table:
  *   fixture  espn:{leagueSlug}:{eventId}      team  espn:{teamId}
@@ -26,7 +25,7 @@ const COUNTRY_BY_PREFIX: Record<string, string> = {
 };
 
 export function leagueSlugs(): string[] {
-  const raw = (env as any).FOOTBALL_LEAGUES as string | undefined;
+  const raw = env.FOOTBALL_LEAGUES;
   const list = raw ? raw.split(',').map((x) => x.trim()).filter(Boolean) : DEFAULT_LEAGUES;
   return [...new Set(list)];
 }
@@ -69,7 +68,7 @@ function stateFor(status: any) {
   return { id: 1, developer_name: 'NS', short_name: 'NS' };
 }
 
-/** Converts one ESPN scoreboard/summary event into a Sportmonks-shaped fixture. */
+/** Converts one ESPN scoreboard/summary event into the internal fixture shape. */
 export function toFixture(event: any, slug: string, leagueInfo?: any) {
   const comp = event?.competitions?.[0] || {};
   const competitors: any[] = Array.isArray(comp.competitors) ? comp.competitors : [];
@@ -140,14 +139,22 @@ export async function fetchFixture(fixtureId: string) {
     for (const p of roster?.roster || []) lineups.push({ team_id: `espn:${roster?.team?.id}`, type_id: p.starter ? 11 : 12, player_name: p.athlete?.displayName || '', jersey_number: p.jersey, position: p.position?.abbreviation });
   }
   fixture.lineups = lineups;
-  fixture.statistics = (summary?.boxscore?.teams || []).map((t: any) => ({ participant_id: `espn:${t.team?.id}`, data: (t.statistics || []).map((s: any) => ({ name: s.label || s.name, value: s.displayValue })) }));
-  fixture.events = (summary?.keyEvents || []).map((e: any) => ({ minute: e.clock?.displayValue, type: { name: e.type?.text }, text: e.text, participant_id: e.team?.id ? `espn:${e.team.id}` : undefined }));
+  // One row per team statistic, tagged home/away (the shape the match research pages read).
+  const locationOf = (teamId: any) => fixture.participants.find((p: any) => p.id === `espn:${teamId}`)?.meta?.location;
+  fixture.statistics = (summary?.boxscore?.teams || []).flatMap((t: any) => (t.statistics || []).map((s: any) => ({
+    participant_id: `espn:${t.team?.id}`, location: locationOf(t.team?.id) || t.homeAway, type: { name: s.label || s.name }, data: { value: s.displayValue }
+  })));
+  fixture.events = (summary?.keyEvents || []).map((e: any) => ({
+    minute: String(e.clock?.displayValue || '').replace(/'$/, ''), type: { name: e.type?.text }, text: e.text,
+    player_name: (e.participants || []).map((p: any) => p.athlete?.displayName).filter(Boolean).join(', ') || undefined,
+    participant_id: e.team?.id ? `espn:${e.team.id}` : undefined
+  }));
   fixture._espnOdds = summary?.odds || summary?.pickcenter || fixture._espnOdds;
   fixture._headToHead = summary?.headToHeadGames || [];
   return { data: fixture };
 }
 
-/** Converts ESPN odds blocks to Sportmonks-style odd rows (1X2 + goals over/under). */
+/** Converts ESPN odds blocks to internal odd rows (1X2 + goals over/under). */
 export function oddsRows(fixtureId: string, oddsBlocks: any[]) {
   const rows: any[] = [];
   for (const o of oddsBlocks || []) {
@@ -180,7 +187,6 @@ export async function fetchOdds(mode: 'pre-match' | 'inplay' = 'pre-match') {
   return { data: data.flatMap((f: any) => oddsRows(f.id, f._espnOdds)) };
 }
 
-export async function fetchFixtureValueBets(_fixtureId: string) { return { data: [] }; }
 export async function fetchXGoals(fixtureId: string) { return fetchFixture(fixtureId); }
 
 export async function fetchStandingsBySeason(seasonExternalId: string) {

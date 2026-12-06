@@ -8,7 +8,7 @@ import { verifyPaystackSignature, planForCode } from '../src/services/paystackSe
 
 const cand = (market: string, odds: number, probability: number, extra: any = {}) => ({
   match: {}, market, marketType: market, odds, oddsSource: 'bookmaker' as const, probability, implied: 1 / odds, value: probability * odds - 1,
-  confidence: 70, premium: false, modelAgreement: 0.8, analysis: 'ensemble', modelScores: { poisson: probability, elo: probability, sportmonks: 0, market: 1 / odds }, ...extra
+  confidence: 70, premium: false, modelAgreement: 0.8, analysis: 'ensemble', modelScores: { poisson: probability, elo: probability, market: 1 / odds }, ...extra
 });
 
 test('AI picks are limited to known candidates, de-duplicated and guard-railed', () => {
@@ -58,7 +58,7 @@ test('Dixon-Coles grid is a probability distribution and boosts draws', () => {
   assert.ok(dixonColesTau(0, 0, 1.4, 1.1) > 1 && dixonColesTau(1, 1, 1.4, 1.1) > 1 && dixonColesTau(1, 0, 1.4, 1.1) < 1);
 });
 
-test('lineups are parsed per side from Sportmonks payload', () => {
+test('lineups are parsed per side from the fixture payload', () => {
   const raw = { participants: [{ id: 1, meta: { location: 'home' } }, { id: 2, meta: { location: 'away' } }], lineups: [
     { team_id: 1, type_id: 11, player_name: 'A' }, { team_id: 1, type_id: 12, player_name: 'Bench' }, { team_id: 2, type_id: 11, player_name: 'B' }
   ] };

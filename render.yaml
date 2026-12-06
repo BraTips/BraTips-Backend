@@ -33,8 +33,6 @@ services:
         sync: false
       - key: ADMIN_BOOTSTRAP_NAME
         value: BraTips Admin
-      - key: FOOTBALL_PROVIDER
-        value: espn
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL

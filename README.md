@@ -2,28 +2,12 @@
 
 Express + TypeScript + MongoDB backend for the BraTipsters football/tipster platform.
 
-## Provider API configuration
+## Data sources (all free, no API keys)
 
-External provider secrets belong **only** in the backend environment (`.env` or your deployment secret manager). Never put them in the Vue admin `.env` or any `VITE_*` variable.
+- **Football:** ESPN's public feed for fixtures, live scores, results, odds, lineups, match stats and standings (`src/services/espnFootball.ts`). Choose leagues with `FOOTBALL_LEAGUES` (ESPN codes, e.g. `eng.1,esp.1,uefa.champions`). A year of history backfills automatically on first start.
+- **NBA / NFL / MLB:** the Python sports engine in `sports-engine/` (nba_api, nflverse/nfl_data_py, MLB StatsAPI/pybaseball, ESPN schedules and odds).
 
-```env
-# Odds dropping / odds feed
-ODDS_PROVIDER=the-odds-api
-ODDS_API_BASE_URL=https://api.the-odds-api.com/v4
-ODDS_API_KEY=
-
-# Live football / fixtures
-FOOTBALL_PROVIDER=api-football
-FOOTBALL_API_BASE_URL=https://v3.football.api-sports.io
-FOOTBALL_API_KEY=
-
-# xGoals / analytics provider (pluggable)
-XGOALS_PROVIDER=internal
-XGOALS_API_BASE_URL=http://localhost:5000
-XGOALS_API_KEY=
-```
-
-The admin Settings page reads `/api/v1/admin/integrations/config`, which returns only provider name, base URL and a masked key. Raw secrets are never returned to the frontend.
+Secrets (OpenAI, Paystack, MongoDB, JWT) belong only in the backend environment, never in a `VITE_*` variable.
 
 ## Admin endpoints
 
@@ -32,7 +16,7 @@ The admin Settings page reads `/api/v1/admin/integrations/config`, which returns
 - `GET /api/v1/admin/integrations/config` — safe provider configuration/status
 - `GET /api/v1/admin/integrations/health` — provider/database health summary
 - `POST /api/v1/admin/integrations/sync` — accepts a sync request
-- `GET /api/v1/admin/providers/odds?sport=soccer_epl` — server-side odds provider request
+- `GET /api/v1/admin/providers/odds` — current odds from the football feed
 - `GET /api/v1/admin/providers/live-football` — server-side live fixtures request
 - `GET /api/v1/admin/providers/trends` — prediction trend aggregation
 - `GET /api/v1/admin/providers/xgoals` — xGoals integration placeholder/aggregation
@@ -44,22 +28,6 @@ The admin Settings page reads `/api/v1/admin/integrations/config`, which returns
 ## Security
 
 Provider API keys are read server-side and passed to providers from the backend. Do not expose them through browser code, Vite environment variables, source control, or API responses.
-
-## Sportmonks integration
-
-BraTipsters now uses Sportmonks as the football data source. Put the token only in the backend environment:
-
-```env
-FOOTBALL_PROVIDER=sportmonks
-FOOTBALL_API_BASE_URL=https://api.sportmonks.com/v3/football
-FOOTBALL_API_KEY=YOUR_SPORTMONKS_TOKEN
-ODDS_PROVIDER=sportmonks
-ODDS_API_BASE_URL=https://api.sportmonks.com/v3/football
-XGOALS_PROVIDER=sportmonks
-XGOALS_API_BASE_URL=https://api.sportmonks.com/v3/football
-```
-
-Admin endpoints proxy Sportmonks server-side for live scores, fixtures, odds, xG, match events, lineups, statistics and predictions. Never use a `VITE_` variable for the Sportmonks token.
 
 ## Admin automation features
 

@@ -15,13 +15,13 @@ The fastest way is **New → Blueprint** with this repo (`render.yaml` defines b
 
 ## 2. Render: backend environment
 
-Add or update these variables on the backend service. It redeploys on save.
+Add or update these variables on the backend service. It redeploys on save. Delete any old `FOOTBALL_PROVIDER`, `FOOTBALL_API_*`, `ODDS_*` and `XGOALS_*` variables; they are no longer used.
 
 | Key | Value |
 |---|---|
 | `OPENAI_API_KEY` | your OpenAI key |
 | `OPENAI_MODEL` | optional; check it with AI Control → Test connection |
-| `FOOTBALL_PROVIDER` | `espn` (or delete the variable; espn is the default). You can remove `FOOTBALL_API_KEY`. |
+| `FOOTBALL_LEAGUES` | optional, comma-separated ESPN league codes |
 | `SPORTS_ENGINE_URL` | the engine's URL, e.g. `https://bratips-sports-engine.onrender.com`, or its internal `host:port` |
 | `SPORTS_ENGINE_TOKEN` | the same value as on the engine |
 | `PAYSTACK_SECRET_KEY` | `sk_live_...` |

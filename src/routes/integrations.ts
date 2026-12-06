@@ -21,6 +21,6 @@ integrationsRouter.post('/sync', async (_req, res, next) => {
     const payload: any = await fetchLiveFootball();
     const fixtures = Array.isArray(payload?.data) ? payload.data : [];
     const upserted = await syncFixtures(fixtures);
-    res.status(200).json({ data: { accepted: true, fetched: fixtures.length, upserted, message: 'Sportmonks live fixtures synchronized.' } });
+    res.status(200).json({ data: { accepted: true, fetched: fixtures.length, upserted, message: 'Live fixtures synchronized.' } });
   } catch (e) { next(e); }
 });

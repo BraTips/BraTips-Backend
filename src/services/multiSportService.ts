@@ -62,7 +62,7 @@ export function toCandidate(game: any, c: EngineCandidate): Candidate & { meta: 
     match: game, market: c.market, marketType: c.key, odds: c.odds, oddsSource: c.oddsSource, probability: c.probability, implied: c.implied, value: c.value,
     confidence, premium: c.oddsSource === 'bookmaker' && c.odds >= 1.75 && c.value >= 0.04, modelAgreement: c.modelAgreement,
     analysis: `Model: Elo + scoring projection ${round(c.modelProbability * 100, 1)}%${c.oddsSource === 'bookmaker' ? `, market ${round(c.implied * 100, 1)}%` : ''}. Estimated value ${round(c.value * 100, 1)}%.`,
-    modelScores: { poisson: c.modelProbability, elo: c.modelProbability, sportmonks: 0, market: c.implied }, meta: c.meta
+    modelScores: { poisson: c.modelProbability, elo: c.modelProbability, market: c.implied }, meta: c.meta
   };
 }
 
