@@ -96,3 +96,14 @@ test('ESPN match summary becomes stats, lineups, events and odds (network mocked
     assert.deepEqual(odds.slice(0, 3), [['1', 1.909], ['X', 3.6], ['2', 3.5]]);
   } finally { globalThis.fetch = original; }
 });
+
+test('matches board: 1X2 extraction, best pick and day range', async () => {
+  const { oneXTwo, bestPick, dayRange } = await import('../src/routes/matchesBoard');
+  const o = oneXTwo([{ label: '1', value: 2.1, marketName: 'Fulltime Result', previousValue: 2.3 }, { label: 'X', value: 3.3, marketName: 'Fulltime Result' }, { label: '2', value: 3.6, marketName: 'Fulltime Result' }, { label: 'Over 2.5', value: 1.9, marketName: 'Goals Over/Under' }]);
+  assert.deepEqual([o!.home, o!.draw, o!.away, o!.prev.home], [2.1, 3.3, 3.6, 2.3]);
+  assert.equal(oneXTwo([{ label: 'Over 2.5', value: 1.9, marketName: 'Goals Over/Under' }]), null);
+  const best = bestPick([{ prediction: 'A', isPremium: true, modelScore: 90 }, { prediction: 'B', isPremium: false, modelScore: 60 }, { prediction: 'C', isPremium: false, modelScore: 70 }]);
+  assert.equal(best.prediction, 'C');
+  const r = dayRange('2026-12-06');
+  assert.equal(r.start.toISOString(), '2026-12-06T00:00:00.000Z'); assert.equal(r.end.toISOString(), '2026-12-07T00:00:00.000Z');
+});

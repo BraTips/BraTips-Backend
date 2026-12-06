@@ -53,3 +53,11 @@ test('preview slugs are readable and round-trip to the match id', () => {
   assert.equal(idFromSlug(slug), m._id);
   assert.equal(idFromSlug('nonsense'), null);
 });
+
+test('public responses hide the AI model and engine notes', async () => {
+  const { scrubPublic, cleanPublicText } = await import('../src/middleware/publicScrub');
+  const out = scrubPublic({ data: [{ prediction: 'Home Win', model: 'gpt-5.6-luna', aiModel: 'gpt-5.6-luna', analysis: 'Strong home form. Market context: Bookmaker price from DraftKings (Fulltime Result).', aiReview: { aiModel: 'x', note: 'ok' } }] });
+  assert.equal(out.data[0].model, undefined); assert.equal(out.data[0].aiModel, undefined); assert.equal(out.data[0].aiReview.aiModel, undefined);
+  assert.equal(out.data[0].analysis, 'Strong home form.');
+  assert.equal(cleanPublicText('Picked by ChatGPT using gpt-5.6.'), 'Picked by our AI using our AI.');
+});

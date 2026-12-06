@@ -404,7 +404,7 @@ function normalizeAiPicks(rawPicks: AiPick[] | null, matches: any[], optionsByMa
         ...exact,
         confidence,
         risk: pick.risk || exact.risk,
-        analysis: aiAnalysis ? `${aiAnalysis} Market context: ${exact.analysis}` : exact.analysis
+        analysis: aiAnalysis || exact.analysis
       }, date));
       seenMatches.add(matchId);
       continue;

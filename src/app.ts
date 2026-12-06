@@ -13,6 +13,8 @@ import { userRouter } from "./routes/user";
 import { billingRouter, stripeWebhook, paystackWebhook } from "./routes/billing";
 import { aiAdminRouter } from "./routes/aiAdmin";
 import { seoRouter } from "./routes/seo";
+import { matchesBoardRouter } from "./routes/matchesBoard";
+import { publicScrub } from "./middleware/publicScrub";
 import { marketingAdminRouter, unsubscribeRouter } from "./routes/marketing";
 import { sportsPublicRouter, sportsAdminRouter } from "./routes/sports";
 import { errorHandler, notFound } from "./middleware/error";
@@ -25,7 +27,10 @@ app.post("/api/v1/billing/paystack/webhook", express.raw({type:"application/json
 app.use(express.json({limit:"1mb"}));
 app.use(cookieParser());
 app.get("/api/v1/health",(_req,res)=>res.json({ok:true,service:"bratips-api",version:"email-settings-v1",timestamp:new Date().toISOString()}));
+app.use("/api/v1",publicScrub);
 app.use("/api/v1/auth",authRouter);
+// Before publicRouter: its /matches/:id would otherwise capture /matches/board.
+app.use("/api/v1",matchesBoardRouter);
 app.use("/api/v1",publicRouter);
 app.use("/api/v1/admin/ai",aiAdminRouter);
 app.use("/api/v1/admin/marketing",marketingAdminRouter);
