@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { optionalAuth, requireAuth, requireRole, type AuthRequest } from '../middleware/auth';
 import { SportGame } from '../models/SportGame';
 import { Prediction } from '../models/Prediction';
-import { Subscription } from '../models/Subscription';
+import { hasPremium } from '../services/entitlementService';
 import { TipsterProfile } from '../models/TipsterProfile';
 import { AiDecision } from '../models/AiDecision';
 import { enabledSports, engineHealth, generateSportPredictions, settleSport, SPORTS } from '../services/multiSportService';
@@ -25,7 +25,7 @@ sportsPublicRouter.get('/sports/:sport/games', optionalAuth, async (req: AuthReq
     const to = new Date(from); to.setUTCDate(to.getUTCDate() + (horizon === 'weekly' ? 8 : 2));
     const games: any[] = await SportGame.find({ sport, kickoff: { $gte: from, $lt: to } }).sort({ kickoff: 1 }).limit(300).select('-odds').lean();
     const preds: any[] = await Prediction.find({ gameId: { $in: games.map((g) => g._id) }, systemGenerated: true, horizon, status: { $in: ['published', 'won', 'lost', 'void'] } }).sort({ isPremium: 1, modelScore: -1 }).lean();
-    const premium = Boolean(req.user && await Subscription.exists({ userId: req.user.id, plan: 'premium', status: { $in: ['active', 'trialing'] } }));
+    const premium = await hasPremium(req.user?.id);
     const byGame = new Map<string, any[]>();
     for (const p of preds) { const row = p.isPremium && !premium ? { ...p, ...LOCKED } : { ...p, locked: false }; (byGame.get(String(p.gameId)) || byGame.set(String(p.gameId), []).get(String(p.gameId))!).push(row); }
     res.json({ data: games.map((g) => ({ ...g, predictions: byGame.get(String(g._id)) || [] })), premium, sport, horizon });

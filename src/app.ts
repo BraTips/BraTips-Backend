@@ -12,6 +12,8 @@ import { providersRouter } from "./routes/providers";
 import { userRouter } from "./routes/user";
 import { billingRouter, stripeWebhook, paystackWebhook } from "./routes/billing";
 import { aiAdminRouter } from "./routes/aiAdmin";
+import { seoRouter } from "./routes/seo";
+import { marketingAdminRouter, unsubscribeRouter } from "./routes/marketing";
 import { sportsPublicRouter, sportsAdminRouter } from "./routes/sports";
 import { errorHandler, notFound } from "./middleware/error";
 
@@ -26,6 +28,9 @@ app.get("/api/v1/health",(_req,res)=>res.json({ok:true,service:"bratips-api",ver
 app.use("/api/v1/auth",authRouter);
 app.use("/api/v1",publicRouter);
 app.use("/api/v1/admin/ai",aiAdminRouter);
+app.use("/api/v1/admin/marketing",marketingAdminRouter);
+app.use("/api/v1",unsubscribeRouter);
+app.use("/api/v1",seoRouter);
 app.use("/api/v1/admin/sports",sportsAdminRouter);
 app.use("/api/v1",sportsPublicRouter);
 app.use("/api/v1/admin",adminRouter);

@@ -8,6 +8,7 @@ import { settleFinishedResults } from './resultService';
 import { runLineupChecks } from './aiPredictionService';
 import { runAllSports, settleSport, enabledSports } from './multiSportService';
 import { runAiTipsters, ensureAiTipsters } from './aiTipsterService';
+import { runMarketingTick } from './marketingService';
 import { expireLapsedPaystackSubscriptions, paystackEnabled } from './paystackService';
 import { calculateRewardPeriod, currentMonthKey } from './rewardService';
 import { RewardPeriod } from '../models/RewardPeriod';
@@ -276,6 +277,8 @@ export function startScheduler(){
   // AI tipsters post once a day (the loop retries every 2 hours and skips personas that already posted).
   void ensureAiTipsters().catch(e=>console.error('AI tipster setup failed',e));
   const aiTipsters=async()=>{try{await runAiTipsters();}catch(e){console.error('AI tipsters failed',e);}finally{setTimeout(aiTipsters,2*60*60*1000);}}; setTimeout(aiTipsters,8*60*1000);
+  // Marketing: Telegram posts, streaks, digest emails and expiry reminders (each job checks if it's due).
+  const marketing=async()=>{try{await runMarketingTick();}catch(e){console.error('Marketing tick failed',e);}finally{setTimeout(marketing,10*60*1000);}}; setTimeout(marketing,6*60*1000);
   // AI pre-kickoff review once lineups are confirmed (every 10 minutes).
   const lineupChecks=async()=>{try{await runLineupChecks();}catch(e){console.error('AI lineup check failed',e);}finally{setTimeout(lineupChecks,10*60*1000);}}; setTimeout(lineupChecks,3*60*1000);
   const results=async()=>{try{await settleFinishedResults();}catch(e){console.error('Result settlement failed',e);}finally{setTimeout(results,60*1000);}}; setTimeout(results,45*1000);

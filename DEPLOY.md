@@ -27,6 +27,7 @@ Add or update these variables on the backend service. It redeploys on save. Dele
 | `PAYSTACK_SECRET_KEY` | `sk_live_...` |
 | `PAYSTACK_PLAN_LITE_MONTHLY` … `PAYSTACK_PLAN_PREMIUM_YEARLY` | `PLN_...` codes |
 | `PAYSTACK_CURRENCY` / `TIPSTER_REWARD_CURRENCY` | both `GHS`. They must match or the server won't start. |
+| `TELEGRAM_BOT_TOKEN` | from @BotFather, for automatic Telegram posts |
 | `WEB_URL` / `ADMIN_URL` | your exact Vercel URLs (CORS only allows these two) |
 
 **Plan:** the backend runs all scheduled jobs in-process (fixtures, AI picks, lineup checks, settlement, AI tipsters). A **Free** instance sleeps after 15 idle minutes and those jobs stop, so the backend needs at least **Starter**.
@@ -40,6 +41,10 @@ Dashboard → Settings → API Keys & Webhooks → Webhook URL:
 
 No code or config changes are needed; `vercel.json` already routes every path, including `/sports/*`, to the app.
 Make sure `VITE_API_URL=https://<your-backend>.onrender.com/api/v1` is set for Production, then **redeploy**. Vite bakes it in at build time.
+
+## 4b. Search previews
+
+The public repo's `vercel.json` sends `/preview/*` and `/sitemap.xml` to `https://backend.bratipsters.com`. If your backend domain is different, change those three lines. Then submit `https://<your-site>/sitemap.xml` in Google Search Console. `public/robots.txt` points to `https://bratipsters.com/sitemap.xml`; change that too if your domain differs.
 
 ## 5. After the first deploy
 

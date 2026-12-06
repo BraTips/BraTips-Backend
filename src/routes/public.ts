@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { optionalAuth, type AuthRequest } from "../middleware/auth";
 import { Subscription } from "../models/Subscription";
+import { hasPremium } from "../services/entitlementService";
 import { League } from "../models/League";
 import { Season } from "../models/Season";
 import { Team } from "../models/Team";
@@ -96,7 +97,7 @@ publicRouter.get("/matches/:id/prediction", optionalAuth, async (req:AuthRequest
       rows=await Prediction.find({matchId:match._id,systemGenerated:true,source:'ensemble',status:'published',horizon:'daily'}).sort({isPremium:1,modelScore:-1}).lean();
     }
 
-    const premium=Boolean(req.user && await Subscription.exists({userId:req.user.id,plan:'premium',status:{$in:['active','trialing']}}));
+    const premium=await hasPremium(req.user?.id);
     const data=rows.map((p:any)=>{
       const locked=Boolean(p.isPremium && !premium);
       if(!locked) return {...p,locked:false};
@@ -272,7 +273,7 @@ publicRouter.get("/predictions", optionalAuth, async(req:AuthRequest,res,next)=>
     else if(target) filter.prediction=target;
   }
   if(search)filter.$or=[{fixture:{$regex:search,$options:'i'}},{league:{$regex:search,$options:'i'}},{prediction:{$regex:search,$options:'i'}}];
-  const premium=Boolean(req.user && await Subscription.exists({userId:req.user.id,plan:'premium',status:{$in:['active','trialing']}}));
+  const premium=await hasPremium(req.user?.id);
   const query=Prediction.find(filter)
     .select('tipsterId matchId fixture league prediction odds isPremium confidence analysis status profit publishedAt resultAt createdAt systemGenerated source modelVersion modelScore expectedValue modelAgreement horizon oddsSource aiControlled aiModel aiProbability keyFactors aiReview sport gameId')
     .populate('tipsterId','name')
@@ -297,7 +298,7 @@ publicRouter.get("/predictions/:id", optionalAuth, async(req:AuthRequest,res,nex
       {path:'seasonId',select:'name externalId'}
     ]});
   if(!item)return res.status(404).json({message:'Prediction not found'});
-  const premium=Boolean(req.user && await Subscription.exists({userId:req.user.id,plan:'premium',status:{$in:['active','trialing']}}));
+  const premium=await hasPremium(req.user?.id);
   const data=item.toObject();
   if(data.isPremium && !premium){ delete data.prediction; delete data.odds; delete data.confidence; delete data.analysis; delete data.modelScore; delete data.expectedValue; delete data.aiProbability; delete data.keyFactors; delete data.aiReview; data.locked=true; data.lockReason='Premium subscription required'; }
   res.json({data,premium});
@@ -370,7 +371,7 @@ publicRouter.get("/prediction-history",optionalAuth,async(req:AuthRequest,res,ne
   const sport=typeof req.query.sport==='string'?req.query.sport.toLowerCase():'';
   if(sport==='football') filter.sport={$in:['football',null]}; else if(['nba','nfl','mlb'].includes(sport)) filter.sport=sport;
   const statsFilter={status:{$in:["won","lost","void"]}};
-  const premium=Boolean(req.user && await Subscription.exists({userId:req.user.id,plan:'premium',status:{$in:['active','trialing']}}));
+  const premium=await hasPremium(req.user?.id);
   const [rows,total,stats]=await Promise.all([
     Prediction.find(filter).populate('tipsterId','name').populate('gameId','kickoff status home away homeScore awayScore league sport').populate({path:'matchId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({resultAt:-1,createdAt:-1}).skip((page-1)*limit).limit(limit),
     Prediction.countDocuments(filter),

@@ -56,3 +56,13 @@ See `sports-engine/README.md`. Every 3 hours the backend pulls each sport's slat
 ## AI tipsters
 
 Six AI tipster accounts (`src/services/aiTipsterService.ts`): BraAI Value Hunter, Banker and Goals Lab (football), BraAI Hoops (NBA), Gridiron (NFL) and Diamond (MLB). Each day, each one picks from the AI-reviewed selections in its own style and writes its own analysis. Its record is settled and ranked exactly like a human tipster's, and its profile is flagged `isAi` so the site labels it as AI. AI tipsters are excluded from the monthly cash reward pool. Admin: `GET /api/v1/admin/sports/ai-tipsters`, `POST .../ai-tipsters/run`, `PATCH .../ai-tipsters/:persona {active}`.
+
+## Growth features (Admin → Marketing)
+
+- **Telegram:** morning picks, evening results (losses included) and winning-streak alerts, posted automatically at the times set in Admin → Marketing. Needs `TELEGRAM_BOT_TOKEN`, with the bot added as an admin of the channel. Every post is logged and deduplicated.
+- **WhatsApp:** the same posts formatted for WhatsApp, ready to copy. WhatsApp Channels doesn't allow automatic posting.
+- **Referrals:** every member has an invite link (`/signup?ref=CODE`). When an invited friend makes their first payment, both get 7 days of Premium, capped at 20 rewards per referrer per 30 days. Granted days are stored in `User.premiumUntil`, and `hasPremium()` honours them everywhere.
+- **Share images:** pick cards drawn in the browser (1080×1350) and shared through the phone's share sheet, or downloaded.
+- **Search previews:** `/preview/:slug` pages and `/sitemap.xml`, rendered by the backend (`src/routes/seo.ts`) and served on the main domain through the Vercel rewrites in the public repo.
+- **Morning email:** opt-in only (checkbox at sign-up, toggle in the dashboard), with a signed unsubscribe link.
+- **Expiry reminders:** in-app and email reminders before Premium that won't renew by itself ends (mobile money payments and referral days).

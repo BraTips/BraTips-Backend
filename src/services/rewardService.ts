@@ -39,6 +39,7 @@ export async function recordSubscriptionRevenue(input:{invoiceId:string;customer
   const { Subscription } = await import('../models/Subscription');
   const subscription=input.subscriptionDocId ? await Subscription.findById(input.subscriptionDocId) : input.subscriptionId ? await Subscription.findOne({stripeSubscriptionId:input.subscriptionId}) : null;
   const userId=subscription?.userId;
+  if(userId){ const { rewardReferralOnPayment } = await import('./referralService'); await rewardReferralOnPayment(String(userId)).catch((e)=>console.error('Referral reward failed',e)); }
   return SubscriptionRevenue.findOneAndUpdate(
     {invoiceId:input.invoiceId},
     {$setOnInsert:{invoiceId:input.invoiceId,subscriptionId:subscription?._id,userId,stripeCustomerId:input.customerId,stripeSubscriptionId:input.subscriptionId,amount:round2(input.amount),refundedAmount:0,currency:String(input.currency||env.TIPSTER_REWARD_CURRENCY||'USD').toUpperCase(),status:'paid',paidAt:input.paidAt||new Date(),periodStart:input.periodStart,periodEnd:input.periodEnd}},

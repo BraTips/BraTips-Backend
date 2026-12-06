@@ -4,6 +4,7 @@ import { Subscription } from '../models/Subscription';
 import { StripeEvent } from '../models/StripeEvent';
 import { createCheckout, createPortal, handleStripeEvent, plans, verifyStripeSignature } from '../services/stripeService';
 import { env } from '../config/env';
+import { User } from '../models/User';
 import { createPaystackCheckout, createPaystackManageLink, handlePaystackEvent, paystackEnabled, paystackPlanPrices, paystackPlans, verifyPaystackSignature, verifyPaystackTransaction } from '../services/paystackService';
 
 export const billingRouter=Router();
@@ -19,7 +20,7 @@ billingRouter.get('/plans',async(_req,res,next)=>{try{
   })});
 }catch(e){next(e)}});
 
-billingRouter.get('/me',requireAuth,async(req:AuthRequest,res,next)=>{try{const subscription=await Subscription.findOne({userId:req.user!.id}).sort({createdAt:-1});res.json({data:{subscription,active:Boolean(subscription&&['active','trialing'].includes(subscription.status))}})}catch(e){next(e)}});
+billingRouter.get('/me',requireAuth,async(req:AuthRequest,res,next)=>{try{const [subscription,user]=await Promise.all([Subscription.findOne({userId:req.user!.id}).sort({createdAt:-1}),User.findById(req.user!.id).select('premiumUntil').lean()]);const premiumUntil=user?.premiumUntil&&new Date(user.premiumUntil)>new Date()?user.premiumUntil:null;res.json({data:{subscription,premiumUntil,active:Boolean(subscription&&['active','trialing'].includes(subscription.status))||Boolean(premiumUntil)}})}catch(e){next(e)}});
 
 billingRouter.post('/checkout',requireAuth,async(req:AuthRequest,res,next)=>{try{
   const plan=req.body?.plan==='lite'?'lite':'premium';const interval=req.body?.interval==='year'?'year':'month';

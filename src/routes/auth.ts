@@ -1,5 +1,6 @@
 import { sendWelcomeEmail, sendTipsterApplicationSubmittedEmail } from "../services/emailService";
 import { Router } from "express";
+import { attachReferral } from "../services/referralService";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { User } from "../models/User";
@@ -10,7 +11,7 @@ import { requireAuth, type AuthRequest } from "../middleware/auth";
 import { TipsterApplication } from "../models/TipsterApplication"; import { Notification } from '../models/Notification';
 
 export const authRouter = Router();
-const registerSchema = z.object({ name: z.string().min(2).max(100), email: z.string().email(), password: z.string().min(8).max(128) });
+const registerSchema = z.object({ name: z.string().min(2).max(100), email: z.string().email(), password: z.string().min(8).max(128), ref: z.string().max(20).optional(), marketingOptIn: z.boolean().optional() });
 const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 const tipsterApplicationSchema = z.object({
   name: z.string().min(2).max(100), email: z.string().email(), password: z.string().min(8).max(128),
@@ -29,7 +30,8 @@ function cookieOptions(): import("express").CookieOptions {
 authRouter.post("/register", async (req, res) => {
   const data = registerSchema.parse(req.body); const email = data.email.toLowerCase();
   if (await User.exists({ email })) return res.status(409).json({ message: "Email already registered" });
-  const user = await User.create({ name: data.name, email, passwordHash: await bcrypt.hash(data.password, 12) });
+  const user = await User.create({ name: data.name, email, passwordHash: await bcrypt.hash(data.password, 12), marketingOptIn: Boolean(data.marketingOptIn) });
+  await attachReferral(String(user._id), data.ref).catch(()=>null);
   const welcomeEmailSent=await sendWelcomeEmail(user.email,user.name); res.status(201).json({ user: { id: user.id, name: user.name, email: user.email, role: user.role }, email:{welcomeSent:welcomeEmailSent} });
 });
 
