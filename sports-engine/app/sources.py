@@ -99,6 +99,7 @@ def espn_day_events(sport: str, day: date) -> list[dict]:
 
 
 def espn_events(sport: str, start: date, end: date) -> list[dict]:
+    cfg = SPORTS[sport]
     events, seen, day = [], set(), start
     while day <= end:
         for ev in espn_day_events(sport, day):
