@@ -1,4 +1,4 @@
-"""BraTips sports engine: NBA / NFL / MLB ratings and priced candidate selections.
+"""BraTips sports engine: NBA / NFL / MLB / NHL ratings and priced candidate selections.
 
 The Node backend calls this service, sends the candidates to the AI for the final decision,
 stores the picks and settles them. Run: uvicorn app.main:app --port 8000

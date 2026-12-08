@@ -239,7 +239,7 @@ publicRouter.get("/predictions", optionalAuth, async(req:AuthRequest,res,next)=>
   const filter:any={status:{ $in:["published","won","lost","void"]}};
   const sport=typeof req.query.sport==='string'?req.query.sport.toLowerCase():'';
   if(sport==='football') filter.sport={$in:['football',null]};
-  else if(['nba','nfl','mlb'].includes(sport)) filter.sport=sport;
+  else if(['nba','nfl','mlb','nhl'].includes(sport)) filter.sport=sport;
   if(horizon){
     filter.horizon=horizon;
     // Keep the public daily/weekly feeds scoped to the current calendar period.
@@ -383,7 +383,7 @@ publicRouter.get("/prediction-history",optionalAuth,async(req:AuthRequest,res,ne
   const resultQ=typeof req.query.result==='string'?req.query.result:'';
   if(['won','lost','void'].includes(resultQ)) filter.status=resultQ;
   const sport=typeof req.query.sport==='string'?req.query.sport.toLowerCase():'';
-  if(sport==='football') filter.sport={$in:['football',null]}; else if(['nba','nfl','mlb'].includes(sport)) filter.sport=sport;
+  if(sport==='football') filter.sport={$in:['football',null]}; else if(['nba','nfl','mlb','nhl'].includes(sport)) filter.sport=sport;
   const statsFilter={status:{$in:["won","lost","void"]}};
   const premium=await hasPremium(req.user?.id);
   const [rows,total,stats]=await Promise.all([

@@ -112,3 +112,17 @@ def test_espn_events_requests_single_days_and_skips_failures(monkeypatch):
     monkeypatch.setattr(sources, "_get", fake_get)
     assert sources.espn_events("nba", date(2026, 12, 6), date(2026, 12, 8)) == []
     assert calls == ["20261206", "20261207", "20261208"]  # never a "start-end" range
+
+
+def test_nhl_config_and_candidates():
+    from app.config import SPORTS, team_key
+    from app.model import candidates
+    cfg = SPORTS["nhl"]
+    assert cfg.espn_path == "hockey/nhl" and cfg.unit == "Goals"
+    assert team_key("nhl", abbr="bos") == "BOS"
+    proj = {"homeWinProb": 0.58, "pElo": 0.57, "pScoring": 0.59, "projMargin": 0.4, "eloMargin": 0.35, "projTotal": 6.1, "gamesHome": 40, "gamesAway": 40}
+    odds = {"homeMoneyline": 1.75, "awayMoneyline": 2.15, "spreadHome": -1.5, "spreadHomePrice": 2.6, "spreadAwayPrice": 1.5, "total": 6.0, "overPrice": 1.9, "underPrice": 1.9}
+    keys = {c["key"] for c in candidates(cfg, proj, odds, "Bruins", "Leafs")}
+    assert {"ml_home", "ml_away", "spread_home", "spread_away", "over", "under"} <= keys
+    over = next(c for c in candidates(cfg, proj, odds, "Bruins", "Leafs") if c["key"] == "over")
+    assert "Goals" in over["market"] and 0.4 < over["probability"] < 0.7

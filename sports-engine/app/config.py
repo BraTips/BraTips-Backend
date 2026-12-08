@@ -22,11 +22,13 @@ class SportConfig:
 SPORTS: dict[str, SportConfig] = {
     "nba": SportConfig("nba", "NBA", "basketball/nba", k=20, hca_elo=100, regress=0.25, margin_sd=12.5, total_sd=18.0, hca_pts=2.5, halflife=12, unit="Points", elo_per_point=28),
     "nfl": SportConfig("nfl", "NFL", "football/nfl", k=20, hca_elo=48, regress=1 / 3, margin_sd=13.5, total_sd=10.5, hca_pts=1.5, halflife=6, unit="Points", elo_per_point=25),
+    "nhl": SportConfig("nhl", "NHL", "hockey/nhl", k=6, hca_elo=50, regress=1 / 3, margin_sd=2.35, total_sd=2.35, hca_pts=0.2, halflife=20, unit="Goals", elo_per_point=130),
     "mlb": SportConfig("mlb", "MLB", "baseball/mlb", k=4, hca_elo=24, regress=1 / 3, margin_sd=4.3, total_sd=4.4, hca_pts=0.15, halflife=25, unit="Runs", elo_per_point=90),
 }
 
 # Library abbreviations -> ESPN abbreviations, so history and the ESPN schedule refer to the same team.
 NBA_ALIASES = {"GSW": "GS", "NOP": "NO", "NYK": "NY", "SAS": "SA", "UTA": "UTAH", "WAS": "WSH", "PHO": "PHX", "BRK": "BKN", "CHO": "CHA"}
+NHL_ALIASES: dict[str, str] = {}  # history and schedule both come from ESPN, so abbreviations already match
 NFL_ALIASES = {"LA": "LAR", "WAS": "WSH", "OAK": "LV", "SD": "LAC", "STL": "LAR"}
 MLB_ALIASES = {"oakland athletics": "athletics", "cleveland indians": "cleveland guardians", "florida marlins": "miami marlins", "los angeles angels of anaheim": "los angeles angels"}
 
@@ -37,5 +39,5 @@ def team_key(sport: str, abbr: str | None = None, name: str | None = None) -> st
         n = (name or "").strip().lower()
         return MLB_ALIASES.get(n, n)
     a = (abbr or "").strip().upper()
-    aliases = NBA_ALIASES if sport == "nba" else NFL_ALIASES
+    aliases = NBA_ALIASES if sport == "nba" else NHL_ALIASES if sport == "nhl" else NFL_ALIASES
     return aliases.get(a, a)

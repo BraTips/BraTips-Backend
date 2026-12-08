@@ -243,3 +243,26 @@ test('weekly recap email and live channel post text', async () => {
   assert.equal(buildLivePost({ type: 'kickoff' }, m, {}), '');
   assert.equal(liveLeagueMatch('English Premier League', 'premier, la liga'), true); assert.equal(liveLeagueMatch('Ghana Premier League', ''), false);
 });
+
+test('nhl: periods, OT label, progress and shot stats', () => {
+  const ls = (...v: string[]) => v.map((x) => ({ displayValue: x }));
+  const t = normalizeSummary({
+    header: header('in', '2nd Period', '10:00', 2, { score: 2, ls: ls('1', '1') }, { score: 1, ls: ls('0', '1') }),
+    boxscore: { teams: [{ homeAway: 'home', team: { id: '1' }, statistics: [{ name: 'shots', label: 'Shots', displayValue: '21' }, { name: 'hits', label: 'Hits', displayValue: '14' }] },
+      { homeAway: 'away', team: { id: '2' }, statistics: [{ name: 'shots', label: 'Shots', displayValue: '17' }, { name: 'hits', label: 'Hits', displayValue: '9' }] }] },
+    plays: [{ id: 'g1', text: 'Goal scored', scoringPlay: true, homeScore: 1, awayScore: 0, period: { number: 1 }, clock: { displayValue: '12:30' }, team: { id: '1' } }]
+  }, 'nhl')!;
+  assert.deepEqual(t.periods.map((p) => p.label), ['P1', 'P2']);
+  assert.ok(Math.abs(t.progress - 0.5) < 0.01, `progress ${t.progress}`);
+  assert.equal(t.stats.find((s) => s.label === 'Shots')?.home, '21');
+  assert.equal(t.situation, null);
+  assert.equal(t.events[0].scoring, true);
+  const ot = normalizeSummary({ header: header('post', 'Final/OT', '0:00', 4, { score: 3, ls: ls('1', '1', '1', '0') }, { score: 3, ls: ls('1', '1', '1', '0') }) }, 'nhl')!;
+  assert.deepEqual(ot.periods.map((p) => p.label), ['P1', 'P2', 'P3', 'OT']);
+  assert.equal(ot.progress, 1);
+});
+
+test('kindForSport maps nhl', async () => {
+  const { kindForSport } = await import('../src/services/liveTrackerService');
+  assert.equal(kindForSport('nhl'), 'nhl');
+});
