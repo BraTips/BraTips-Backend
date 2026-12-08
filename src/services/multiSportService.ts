@@ -16,7 +16,7 @@ import type { Candidate } from './predictionEngine';
  * The AI then makes the final decision, exactly like football.
  */
 
-export const SPORTS: SportKey[] = ['nba', 'nfl', 'mlb', 'nhl'];
+export const SPORTS: SportKey[] = ['nba', 'nfl', 'mlb', 'nhl', 'tennis', 'mma'];
 export function enabledSports(): SportKey[] {
   return env.SPORTS_ENABLED.split(',').map((s) => s.trim().toLowerCase()).filter((s): s is SportKey => (SPORTS as string[]).includes(s));
 }

@@ -6,14 +6,15 @@
  * out (empty arrays / null) and the page simply hides that block.
  */
 
-export type TrackerKind = 'football' | 'basketball' | 'nfl' | 'mlb' | 'nhl';
+export type TrackerKind = 'football' | 'basketball' | 'nfl' | 'mlb' | 'nhl' | 'duel';
 
 const PATHS: Record<TrackerKind, (slug?: string) => string> = {
   football: (slug) => `soccer/${slug}`,
   basketball: () => 'basketball/nba',
   nfl: () => 'football/nfl',
   mlb: () => 'baseball/mlb',
-  nhl: () => 'hockey/nhl'
+  nhl: () => 'hockey/nhl',
+  duel: () => ''
 };
 
 export const kindForSport = (sport: string): TrackerKind | null =>
@@ -95,7 +96,8 @@ function buildStats(summary: any, ids: { home: string; away: string }, kind: Tra
     basketball: /field goal|three|free throw|rebound|assist|turnover|steal|block|points in paint|fast break/i,
     nfl: /first down|total yards|passing|rushing|turnover|penalt|possession|third down|sacks/i,
     mlb: /hits|errors|runs|home runs|strikeouts|walks|left on base/i,
-    nhl: /shots|hits|blocked|takeaway|giveaway|faceoff|power play|penalty|save/i
+    nhl: /shots|hits|blocked|takeaway|giveaway|faceoff|power play|penalty|save/i,
+    duel: /^$/
   };
   const out: TrackerStat[] = [];
   for (const s of h.statistics || []) {

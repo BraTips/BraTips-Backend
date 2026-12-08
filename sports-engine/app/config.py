@@ -26,6 +26,21 @@ SPORTS: dict[str, SportConfig] = {
     "mlb": SportConfig("mlb", "MLB", "baseball/mlb", k=4, hca_elo=24, regress=1 / 3, margin_sd=4.3, total_sd=4.4, hca_pts=0.15, halflife=25, unit="Runs", elo_per_point=90),
 }
 
+@dataclass(frozen=True)
+class DuelConfig:
+    """One-on-one sports: Elo ratings from ESPN results."""
+    key: str
+    label: str
+    espn_paths: tuple  # (espn path, league label)
+    k: float
+    history_days: int
+
+
+DUEL_SPORTS: dict[str, DuelConfig] = {
+    "tennis": DuelConfig("tennis", "Tennis", (("tennis/atp", "ATP"), ("tennis/wta", "WTA")), k=28, history_days=400),
+    "mma": DuelConfig("mma", "UFC", (("mma/ufc", "UFC"),), k=36, history_days=1100),
+}
+
 # Library abbreviations -> ESPN abbreviations, so history and the ESPN schedule refer to the same team.
 NBA_ALIASES = {"GSW": "GS", "NOP": "NO", "NYK": "NY", "SAS": "SA", "UTA": "UTAH", "WAS": "WSH", "PHO": "PHX", "BRK": "BKN", "CHO": "CHA"}
 NHL_ALIASES: dict[str, str] = {}  # history and schedule both come from ESPN, so abbreviations already match
