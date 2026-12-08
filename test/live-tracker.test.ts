@@ -112,3 +112,38 @@ test('fetchTracker rejects non-numeric ids, caches and shares a fetch', async ()
   assert.ok(a && b); assert.equal(calls, 1);
   await fetchTracker('nfl', '9991', undefined, fake); assert.equal(calls, 1);
 });
+
+test('classifyFeed recognises football commentary', async () => {
+  const { classifyFeed } = await import('../src/services/liveTrackerService');
+  assert.equal(classifyFeed('', 'Goal! Arsenal 1, Chelsea 0. Saka scores.').kind, 'goal');
+  assert.equal(classifyFeed('', 'Corner, Chelsea. Conceded by Rice.').kind, 'corner');
+  assert.deepEqual(classifyFeed('', 'Attempt saved. Saka (Arsenal) right footed shot is saved.'), { kind: 'shot', outcome: 'saved' });
+  assert.equal(classifyFeed('', 'Attempt missed. Palmer shot is high and wide to the left.').outcome, 'missed');
+  assert.equal(classifyFeed('', 'Foul by Rice (Arsenal).').kind, 'foul');
+  assert.equal(classifyFeed('', 'Rice (Arsenal) is shown the yellow card for a bad foul.').kind, 'card');
+  assert.equal(classifyFeed('', 'Second Half begins Arsenal 1, Chelsea 0.').kind, 'kickoff');
+  assert.equal(classifyFeed('', 'The ball is in midfield.').kind, 'other');
+});
+
+test('football feed, lineups and NBA shot coordinates are extracted', () => {
+  const f = normalizeSummary({
+    header: header('in', "67'", "67'", 2, { score: 1 }, { score: 0 }),
+    commentary: [
+      { sequence: 2, time: { displayValue: "12'" }, text: 'Corner, Chelsea. Conceded by Rice.', play: { team: { id: '2' } } },
+      { sequence: 1, time: { displayValue: "10'" }, text: 'Attempt saved. Saka (Home FC) shot is saved.' }
+    ],
+    rosters: [{ team: { id: '1' }, formation: '4-3-3', roster: Array.from({ length: 11 }, (_, i) => ({ starter: true, formationPlace: i + 1, jersey: String(i + 1), athlete: { displayName: `P${i + 1}` }, position: { abbreviation: i ? 'M' : 'G' } })).concat([{ starter: false, formationPlace: 0, jersey: '99', athlete: { displayName: 'Sub' }, position: { abbreviation: 'F' } } as any]) }]
+  }, 'football')!;
+  assert.deepEqual(f.feed.map((x) => x.id), ['1', '2']);
+  assert.equal(f.feed[0].team, 'home'); assert.equal(f.feed[1].team, 'away'); assert.equal(f.feed[1].kind, 'corner');
+  assert.equal(f.lineups.home!.players.length, 11); assert.equal(f.lineups.home!.formation, '4-3-3'); assert.equal(f.lineups.away, null);
+  const b = normalizeSummary({
+    header: header('in', 'Q1', '5:00', 1, { score: 2 }, { score: 0 }),
+    plays: [
+      { id: 'a', shootingPlay: true, scoringPlay: true, scoreValue: 2, coordinate: { x: 25, y: 6 }, team: { id: '1' }, text: 'layup', clock: { displayValue: '9:00' }, period: { number: 1 } },
+      { id: 'b', shootingPlay: true, coordinate: { x: -214748340, y: -214748365 }, team: { id: '2' }, text: 'bad coords' },
+      { id: 'c', shootingPlay: false, coordinate: { x: 10, y: 10 }, team: { id: '2' }, text: 'turnover' }
+    ]
+  }, 'basketball')!;
+  assert.equal(b.shots.length, 1); assert.equal(b.shots[0].made, true); assert.equal(b.shots[0].team, 'home');
+});

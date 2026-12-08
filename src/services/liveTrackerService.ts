@@ -25,6 +25,13 @@ export interface TrackerEvent {
 }
 export interface TrackerSide { name: string; abbr: string; logo: string; color: string | null; score: number; winner?: boolean }
 export interface TrackerStat { label: string; home: string; away: string; homeValue: number | null; awayValue: number | null; bar: boolean }
+export type FeedKind = 'goal' | 'shot' | 'corner' | 'freekick' | 'foul' | 'offside' | 'card' | 'sub' | 'kickoff' | 'halftime' | 'fulltime' | 'other';
+/** One commentary line from the live feed. `outcome` is set for shots (saved / missed / blocked / post). */
+export interface FeedItem { id: string; clock: string; minute: number | null; kind: FeedKind; team: 'home' | 'away' | null; text: string; outcome?: 'saved' | 'missed' | 'blocked' | 'post' | 'goal' }
+export interface LineupPlayer { name: string; jersey: string; pos: string; place: number }
+export interface Lineup { formation: string; players: LineupPlayer[] }
+/** NBA shot with real court coordinates (x 0-50 across, y 0-94 along the court, in feet). */
+export interface Shot { id: string; x: number; y: number; made: boolean; team: 'home' | 'away' | null; points: number; text: string; clock: string; period: number | null }
 export interface Tracker {
   kind: TrackerKind;
   status: { state: 'pre' | 'in' | 'post'; detail: string; short: string; period: number; clock: string; minute: number | null; halftime: boolean };
@@ -34,6 +41,9 @@ export interface Tracker {
   events: TrackerEvent[];
   stats: TrackerStat[];
   situation: Record<string, unknown> | null;
+  feed: FeedItem[];
+  lineups: { home: Lineup | null; away: Lineup | null };
+  shots: Shot[];
   venue?: string;
   source: 'espn' | 'database';
   updatedAt: string;
@@ -155,6 +165,71 @@ function buildSituation(summary: any, comp: any, kind: TrackerKind, ids: { home:
   };
 }
 
+
+function sideByName(text: string, home: string, away: string): 'home' | 'away' | null {
+  const t = text.toLowerCase(); const h = t.indexOf(home.toLowerCase()), a = t.indexOf(away.toLowerCase());
+  if (h < 0 && a < 0) return null;
+  if (h >= 0 && (a < 0 || h < a)) return 'home';
+  return 'away';
+}
+
+export function classifyFeed(typeText: string, text: string): { kind: FeedKind; outcome?: FeedItem['outcome'] } {
+  const t = `${typeText} ${text}`.toLowerCase();
+  if (/^goal[!\s,-]|\bgoal!/.test(text.toLowerCase()) || /^goal\b/.test(typeText.toLowerCase())) return { kind: 'goal', outcome: 'goal' };
+  if (/(first|second) half begins|kick ?off|match starts/.test(t)) return { kind: 'kickoff' };
+  if (/half ends|first half ends|half time|halftime/.test(t)) return { kind: 'halftime' };
+  if (/match ends|full time|full-time/.test(t)) return { kind: 'fulltime' };
+  if (/^corner|\bcorner,/.test(t) || /corner kick/.test(t)) return { kind: 'corner' };
+  if (/offside/.test(t)) return { kind: 'offside' };
+  if (/yellow card|red card|is shown the|booked/.test(t)) return { kind: 'card' };
+  if (/substitution/.test(t)) return { kind: 'sub' };
+  if (/^foul|\bfoul by\b|\bfouled\b/.test(t)) return { kind: 'foul' };
+  if (/free kick/.test(t)) return { kind: 'freekick' };
+  if (/attempt|shot|header|effort|volley/.test(t) && /(saved|miss|wide|over the bar|high|blocked|post|bar|close)/.test(t)) {
+    const outcome = /blocked/.test(t) ? 'blocked' : /saved|save\b/.test(t) ? 'saved' : /post|bar\b|woodwork/.test(t) && !/over the bar/.test(t) ? 'post' : 'missed';
+    return { kind: 'shot', outcome };
+  }
+  return { kind: 'other' };
+}
+
+function buildFeed(summary: any, ids: { home: string; away: string }, names: { home: string; away: string }): FeedItem[] {
+  const rows: any[] = summary?.commentary || [];
+  const items = rows.map((c, i) => {
+    const text = str(c?.text || c?.play?.text || c?.play?.shortText);
+    const { kind, outcome } = classifyFeed(str(c?.play?.type?.text), text);
+    const clock = str(c?.time?.displayValue || c?.play?.clock?.displayValue);
+    const team = sideOf(c?.play?.team?.id, ids) || sideByName(text, names.home, names.away);
+    return { seq: num(c?.sequence, i), item: { id: str(c?.sequence ?? c?.play?.id ?? i), clock, minute: parseMinute(clock), kind, team, text, outcome } as FeedItem };
+  }).filter((x) => x.item.text);
+  items.sort((a, b) => a.seq - b.seq);
+  return items.map((x) => x.item).slice(-80);
+}
+
+function buildLineups(summary: any, ids: { home: string; away: string }): { home: Lineup | null; away: Lineup | null } {
+  const out: { home: Lineup | null; away: Lineup | null } = { home: null, away: null };
+  for (const r of summary?.rosters || []) {
+    const side = sideOf(r?.team?.id, ids) || (r?.homeAway === 'home' ? 'home' : r?.homeAway === 'away' ? 'away' : null);
+    if (!side) continue;
+    const players: LineupPlayer[] = (r?.roster || []).filter((p: any) => p?.starter && p?.formationPlace)
+      .map((p: any) => ({ name: str(p?.athlete?.displayName || p?.athlete?.shortName), jersey: str(p?.jersey), pos: str(p?.position?.abbreviation), place: num(p?.formationPlace) }))
+      .sort((a: LineupPlayer, b: LineupPlayer) => a.place - b.place);
+    if (players.length >= 9) out[side] = { formation: str(r?.formation), players: players.slice(0, 11) };
+  }
+  return out;
+}
+
+function buildShots(summary: any, ids: { home: string; away: string }): Shot[] {
+  const out: Shot[] = [];
+  for (const p of summary?.plays || []) {
+    const c = p?.coordinate;
+    if (!c || !Number.isFinite(Number(c.x)) || !Number.isFinite(Number(c.y)) || !p?.shootingPlay) continue;
+    const x = Number(c.x), y = Number(c.y);
+    if (x < 0 || x > 50 || y < 0 || y > 94) continue; // ESPN uses huge sentinel values for non-located plays
+    out.push({ id: str(p.id), x, y, made: Boolean(p.scoringPlay), team: sideOf(p?.team?.id, ids), points: p.scoringPlay ? num(p.scoreValue, 2) : 0, text: str(p.text), clock: str(p?.clock?.displayValue), period: p?.period?.number != null ? num(p.period.number) : null });
+  }
+  return out;
+}
+
 /** Pure: ESPN summary JSON -> tracker payload. Exported for tests. */
 export function normalizeSummary(summary: any, kind: TrackerKind): Tracker | null {
   const comp = summary?.header?.competitions?.[0];
@@ -195,6 +270,9 @@ export function normalizeSummary(summary: any, kind: TrackerKind): Tracker | nul
     events: collectEvents(summary, ids, kind),
     stats: buildStats(summary, ids, kind),
     situation: buildSituation(summary, comp, kind, ids),
+    feed: kind === 'football' ? buildFeed(summary, ids, { home: side(hc).name, away: side(ac).name }) : [],
+    lineups: kind === 'football' ? buildLineups(summary, ids) : { home: null, away: null },
+    shots: kind === 'basketball' ? buildShots(summary, ids) : [],
     venue: str(summary?.gameInfo?.venue?.fullName || comp?.venue?.fullName) || undefined,
     source: 'espn', updatedAt: new Date().toISOString()
   };
@@ -238,6 +316,6 @@ export function fallbackTracker(kind: TrackerKind, row: { status: string; home: 
   const side = (s: any): TrackerSide => ({ name: s.name || '', abbr: s.abbr || '', logo: s.logo || '', color: null, score: num(s.score) });
   return {
     kind, status: { state, detail: state === 'in' ? 'Live' : state === 'post' ? 'Final' : 'Scheduled', short: state === 'in' ? 'LIVE' : state === 'post' ? 'FT' : '', period: 0, clock: '', minute: null, halftime: false },
-    progress: state === 'post' ? 1 : 0, home: side(row.home), away: side(row.away), periods: [], events: [], stats: [], situation: null, source: 'database', updatedAt: new Date().toISOString()
+    progress: state === 'post' ? 1 : 0, home: side(row.home), away: side(row.away), periods: [], events: [], stats: [], situation: null, feed: [], lineups: { home: null, away: null }, shots: [], source: 'database', updatedAt: new Date().toISOString()
   };
 }
