@@ -23,6 +23,7 @@ import { telegramRouter } from "./routes/telegram";
 import { memberToolsRouter } from "./routes/memberTools";
 import { meRouter } from "./routes/me";
 import { engagementRouter } from "./routes/engagement";
+import { adminEngagementRouter } from "./routes/adminEngagement";
 import { marketingAdminRouter, unsubscribeRouter } from "./routes/marketing";
 import { sportsPublicRouter, sportsAdminRouter } from "./routes/sports";
 import { errorHandler, notFound } from "./middleware/error";
@@ -48,6 +49,7 @@ app.use(["/api/v1/me","/api/v1/admin","/api/v1/auth"],(_req,res,next)=>{res.set(
 app.use("/api/v1/admin/football-sim",footballSimAdminRouter);
 app.use("/api/v1/admin/marketing",marketingAdminRouter);
 app.use("/api/v1/admin/email",adminEmailRouter);
+app.use("/api/v1/admin/engagement",adminEngagementRouter);
 app.use("/api/v1",unsubscribeRouter);
 app.use("/api/v1",seoRouter);
 app.use("/api/v1/admin/sports",sportsAdminRouter);

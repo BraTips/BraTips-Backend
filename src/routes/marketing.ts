@@ -15,7 +15,10 @@ const settingsBody = z.object({
   morningHourUtc: z.coerce.number().int().min(0).max(23).optional(), resultsHourUtc: z.coerce.number().int().min(0).max(23).optional(),
   morningPickCount: z.coerce.number().int().min(1).max(10).optional(), streakThreshold: z.coerce.number().int().min(3).max(20).optional(),
   digestEnabled: z.boolean().optional(), digestHourUtc: z.coerce.number().int().min(0).max(23).optional(), remindersEnabled: z.boolean().optional(),
-  premiumChannelEnabled: z.boolean().optional(), premiumChatId: z.string().trim().max(60).optional().or(z.literal('')), premiumChannelName: z.string().trim().max(60).optional()
+  premiumChannelEnabled: z.boolean().optional(), premiumChatId: z.string().trim().max(60).optional().or(z.literal('')), premiumChannelName: z.string().trim().max(60).optional(),
+  telegramLiveEnabled: z.boolean().optional(), liveLeagues: z.string().trim().max(300).optional().or(z.literal('')),
+  telegramPublicUrl: z.string().trim().url().max(200).optional().or(z.literal('')), whatsappChannelUrl: z.string().trim().url().max(200).optional().or(z.literal('')),
+  weeklyRecapEnabled: z.boolean().optional()
 });
 
 marketingAdminRouter.get('/settings', async (_req, res, next) => { try { res.json({ data: await getMarketingSettings() }); } catch (e) { next(e); } });
