@@ -8,6 +8,7 @@ import { TipsterProfile } from '../models/TipsterProfile';
 import { AiDecision } from '../models/AiDecision';
 import { enabledSports, engineHealth, generateSportPredictions, settleSport, SPORTS } from '../services/multiSportService';
 import { PERSONAS, runAiTipsters, ensureAiTipsters } from '../services/aiTipsterService';
+import { fetchTracker, fallbackTracker, kindForSport, parseExternal } from '../services/liveTrackerService';
 
 const sportParam = z.enum(['nba', 'nfl', 'mlb']);
 const LOCKED = { prediction: null, odds: null, confidence: null, analysis: null, modelScore: null, expectedValue: null, aiProbability: null, keyFactors: null, selectionMeta: null, locked: true, lockReason: 'Premium subscription required' };
@@ -29,6 +30,45 @@ sportsPublicRouter.get('/sports/:sport/games', optionalAuth, async (req: AuthReq
     const byGame = new Map<string, any[]>();
     for (const p of preds) { const row = p.isPremium && !premium ? { ...p, ...LOCKED } : { ...p, locked: false }; (byGame.get(String(p.gameId)) || byGame.set(String(p.gameId), []).get(String(p.gameId))!).push(row); }
     res.json({ data: games.map((g) => ({ ...g, predictions: byGame.get(String(g._id)) || [] })), premium, sport, horizon });
+  } catch (e) { next(e); }
+});
+
+/** Live and just-finished games across NBA / NFL / MLB for the "live now" strip on the Matches page. */
+sportsPublicRouter.get('/sports/live/now', async (_req, res, next) => {
+  try {
+    const since = new Date(Date.now() - 3 * 3600_000), until = new Date(Date.now() + 1 * 3600_000);
+    const games = await SportGame.find({ $or: [{ status: 'live' }, { status: 'finished', kickoff: { $gte: since, $lt: until } }] })
+      .sort({ kickoff: -1 }).limit(60).select('-odds -projection').lean();
+    res.json({ data: games });
+  } catch (e) { next(e); }
+});
+
+/** One game with its published picks (Premium picks locked for non-subscribers). */
+sportsPublicRouter.get('/sports/:sport/games/:id', optionalAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const sport = sportParam.parse(req.params.sport); const id = String(req.params.id);
+    if (!/^[a-f\d]{24}$/i.test(id)) return res.status(404).json({ message: 'Game not found' });
+    const game: any = await SportGame.findOne({ _id: id, sport }).select('-odds').lean();
+    if (!game) return res.status(404).json({ message: 'Game not found' });
+    const preds: any[] = await Prediction.find({ gameId: game._id, systemGenerated: true, status: { $in: ['published', 'won', 'lost', 'void'] } }).sort({ isPremium: 1, modelScore: -1 }).lean();
+    const premium = await hasPremium(req.user?.id);
+    res.json({ data: { ...game, predictions: preds.map((p) => (p.isPremium && !premium ? { ...p, ...LOCKED } : { ...p, locked: false })) }, premium });
+  } catch (e) { next(e); }
+});
+
+/** Live tracker payload (score by period, play-by-play, team stats, sport situation). Falls back to the stored score. */
+sportsPublicRouter.get('/sports/:sport/games/:id/tracker', async (req, res, next) => {
+  try {
+    const sport = sportParam.parse(req.params.sport);
+    const kind = kindForSport(sport)!; const id = String(req.params.id);
+    if (!/^[a-f\d]{24}$/i.test(id)) return res.status(404).json({ message: 'Game not found' });
+    const game: any = await SportGame.findOne({ _id: id, sport }).select('externalId status home away homeScore awayScore').lean();
+    if (!game) return res.status(404).json({ message: 'Game not found' });
+    const ext = parseExternal(game.externalId);
+    let data = null;
+    if (ext) { try { data = await fetchTracker(kind, ext.eventId); } catch (e: any) { console.warn(`tracker ${sport} ${ext.eventId}: ${e?.message || e}`); } }
+    res.set('Cache-Control', 'public, max-age=5');
+    res.json({ data: data || fallbackTracker(kind, { status: game.status, home: { ...game.home, score: game.homeScore ?? 0 }, away: { ...game.away, score: game.awayScore ?? 0 } }) });
   } catch (e) { next(e); }
 });
 

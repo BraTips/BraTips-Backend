@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeSummary, parseMinute, parseExternal, fallbackTracker, fetchTracker } from '../src/services/liveTrackerService';
+
+const team = (id: string, name: string, abbr: string) => ({ id, displayName: name, abbreviation: abbr, logos: [{ href: `https://x/${abbr}.png` }], color: '112233' });
+const header = (state: string, detail: string, clock: string, period: number, h: any, a: any, extra: any = {}) => ({
+  competitions: [{ status: { displayClock: clock, period, type: { state, completed: state === 'post', detail, shortDetail: detail, name: extra.name || '' } },
+    competitors: [{ homeAway: 'home', score: h.score, team: team('1', 'Home FC', 'HOM'), linescores: h.ls || [] }, { homeAway: 'away', score: a.score, team: team('2', 'Away FC', 'AWY'), linescores: a.ls || [] }] }]
+});
+
+test('parseMinute handles stoppage time and non-minutes', () => {
+  assert.equal(parseMinute("67'"), 67);
+  assert.equal(parseMinute("45'+2'"), 47);
+  assert.equal(parseMinute('HT'), null);
+  assert.equal(parseMinute(''), null);
+});
+
+test('parseExternal splits ESPN ids', () => {
+  assert.deepEqual(parseExternal('espn:eng.1:123'), { slug: 'eng.1', eventId: '123' });
+  assert.equal(parseExternal('abc'), null);
+});
+
+test('football: events are classified, sided and stats paired', () => {
+  const t = normalizeSummary({
+    header: header('in', "67'", "67'", 2, { score: '2', ls: [{ displayValue: '1' }, { displayValue: '1' }] }, { score: '1', ls: [{ displayValue: '0' }, { displayValue: '1' }] }),
+    keyEvents: [
+      { id: 'a', type: { text: 'Goal' }, scoringPlay: true, clock: { displayValue: "12'" }, team: { id: '1' }, text: 'Goal!', participants: [{ athlete: { displayName: 'Smith' } }] },
+      { id: 'b', type: { text: 'Yellow Card' }, clock: { displayValue: "30'" }, team: { id: '2' }, text: 'Booked' },
+      { id: 'c', type: { text: 'Penalty - Scored' }, scoringPlay: true, clock: { displayValue: "55'" }, team: { id: '2' }, text: 'Pen' },
+      { id: 'd', type: { text: 'Own Goal' }, scoringPlay: true, clock: { displayValue: "60'" }, team: { id: '1' }, text: 'og' },
+      { id: 'e', type: { text: 'Substitution' }, clock: { displayValue: "61'" }, team: { id: '1' }, text: 'sub' }
+    ],
+    boxscore: { teams: [
+      { team: { id: '1' }, statistics: [{ name: 'possessionPct', label: 'Possession', displayValue: '58' }, { name: 'totalShots', label: 'Shots', displayValue: '12' }, { name: 'x', label: 'Random', displayValue: '1' }] },
+      { team: { id: '2' }, statistics: [{ name: 'possessionPct', label: 'Possession', displayValue: '42' }, { name: 'totalShots', label: 'Shots', displayValue: '5' }] }
+    ] }
+  }, 'football')!;
+  assert.equal(t.status.state, 'in');
+  assert.equal(t.status.minute, 67);
+  assert.ok(Math.abs(t.progress - 67 / 90) < 1e-9);
+  assert.equal(t.home.score, 2); assert.equal(t.away.score, 1);
+  assert.deepEqual(t.periods.map((p) => [p.label, p.home, p.away]), [['1st half', '1', '0'], ['2nd half', '1', '1']]);
+  assert.deepEqual(t.events.map((e) => [e.type, e.team]), [['goal', 'home'], ['yellow', 'away'], ['penalty', 'away'], ['own-goal', 'home'], ['sub', 'home']]);
+  assert.equal(t.events[0].player, 'Smith');
+  assert.deepEqual(t.stats.map((s) => s.label), ['Possession', 'Shots']);
+  assert.equal(t.stats[0].bar, true);
+});
+
+test('football: halftime and finished states', () => {
+  const ht = normalizeSummary({ header: header('in', 'Halftime', '45\'', 1, { score: 0 }, { score: 0 }, { name: 'STATUS_HALFTIME' }) }, 'football')!;
+  assert.equal(ht.status.halftime, true);
+  const ft = normalizeSummary({ header: header('post', 'FT', "90'+4'", 2, { score: 1 }, { score: 0 }) }, 'football')!;
+  assert.equal(ft.status.state, 'post'); assert.equal(ft.progress, 1);
+});
+
+test('basketball: quarter scores, plays with running score, progress', () => {
+  const t = normalizeSummary({
+    header: header('in', 'Q3 5:00', '5:00', 3, { score: '70', ls: [{ displayValue: '25' }, { displayValue: '22' }, { displayValue: '23' }] }, { score: '66', ls: [{ displayValue: '20' }, { displayValue: '24' }, { displayValue: '22' }] }),
+    plays: [
+      { id: '1', text: 'Jump ball', period: { number: 1 }, clock: { displayValue: '12:00' }, team: { id: '1' } },
+      { id: '2', text: 'Smith makes 3-pt shot', scoringPlay: true, homeScore: 3, awayScore: 0, period: { number: 1 }, clock: { displayValue: '11:40' }, team: { id: '1' } }
+    ],
+    boxscore: { teams: [{ team: { id: '1' }, statistics: [{ name: 'fieldGoalPct', label: 'FG%', displayValue: '48.1' }, { name: 'rebounds', label: 'Rebounds', displayValue: '30' }, { name: 'fg', label: 'Field Goals', displayValue: '30-60' }] }, { team: { id: '2' }, statistics: [{ name: 'fieldGoalPct', label: 'FG%', displayValue: '44.0' }, { name: 'rebounds', label: 'Rebounds', displayValue: '28' }, { name: 'fg', label: 'Field Goals', displayValue: '26-58' }] }] }
+  }, 'basketball')!;
+  assert.deepEqual(t.periods.map((p) => p.label), ['Q1', 'Q2', 'Q3']);
+  assert.equal(t.events.length, 2);
+  assert.deepEqual(t.events[1].score, { home: 3, away: 0 });
+  assert.equal(t.events[1].type, 'score');
+  assert.ok(Math.abs(t.progress - (2 * 720 + 420) / 2880) < 1e-9);
+  assert.equal(t.stats.find((s) => s.label === 'Field Goals')!.bar, false);
+});
+
+test('nfl: situation, scoring plays plus recent plays de-duplicated', () => {
+  const t = normalizeSummary({
+    header: { competitions: [{ ...header('in', 'Q2 3:10', '3:10', 2, { score: 10 }, { score: 7 }).competitions[0], situation: { down: 3, distance: 6, yardLine: 42, downDistanceText: '3rd & 6 at AWY 42', possession: '1', isRedZone: false } }] },
+    scoringPlays: [{ id: 'sp1', text: 'TD pass', scoringPlay: true, homeScore: 7, awayScore: 0, period: { number: 1 }, clock: { displayValue: '8:00' }, team: { id: '1' } }],
+    drives: { previous: [{ plays: [{ id: 'sp1', text: 'TD pass', scoringPlay: true, sequenceNumber: '5', period: { number: 1 } }, { id: 'p2', text: 'Rush for 4', sequenceNumber: '6', period: { number: 1 } }] }], current: { plays: [{ id: 'p3', text: 'Pass incomplete', sequenceNumber: '7', period: { number: 2 } }] } }
+  }, 'nfl')!;
+  assert.equal(t.events.filter((e) => e.id === 'sp1').length, 1);
+  assert.equal(t.events.length, 3);
+  assert.deepEqual((t.situation as any).possession, 'home');
+  assert.equal((t.situation as any).text, '3rd & 6 at AWY 42');
+});
+
+test('mlb: count, outs, bases and innings', () => {
+  const t = normalizeSummary({
+    header: { competitions: [{ ...header('in', 'Top 3rd', '', 3, { score: 2, ls: [{ displayValue: '1' }, { displayValue: '1' }, { displayValue: '0' }] }, { score: 1, ls: [{ displayValue: '0' }, { displayValue: '1' }] }).competitions[0] }] },
+    situation: { balls: 2, strikes: 1, outs: 1, onFirst: true, onSecond: false, onThird: true, batter: { athlete: { displayName: 'B. Bat' } }, pitcher: { athlete: { displayName: 'P. Pitch' } } },
+    plays: [{ id: 'm1', text: 'Homer', scoringPlay: true, homeScore: 1, awayScore: 0, period: { number: 1, displayValue: 'Bottom 1st' }, team: { id: '1' } }]
+  }, 'mlb')!;
+  assert.deepEqual(t.periods.map((p) => p.label), ['1', '2', '3']);
+  assert.deepEqual((t.situation as any).bases, [true, false, true]);
+  assert.equal((t.situation as any).outs, 1);
+  assert.equal(t.events[0].clock, 'Bottom 1st');
+});
+
+test('returns null for unusable payloads', () => {
+  assert.equal(normalizeSummary({}, 'football'), null);
+  assert.equal(normalizeSummary({ header: { competitions: [{ competitors: [] }] } }, 'nfl'), null);
+});
+
+test('fallbackTracker keeps the page alive without ESPN', () => {
+  const t = fallbackTracker('basketball', { status: 'live', home: { name: 'A', score: 10 }, away: { name: 'B', score: 9 } });
+  assert.equal(t.source, 'database'); assert.equal(t.status.state, 'in'); assert.equal(t.home.score, 10);
+});
+
+test('fetchTracker rejects non-numeric ids, caches and shares a fetch', async () => {
+  assert.equal(await fetchTracker('nfl', '../etc'), null);
+  let calls = 0;
+  const fake = (async () => { calls++; return { ok: true, json: async () => ({ header: header('post', 'Final', '', 4, { score: 1 }, { score: 0 }) }) }; }) as any;
+  const [a, b] = await Promise.all([fetchTracker('nfl', '9991', undefined, fake), fetchTracker('nfl', '9991', undefined, fake)]);
+  assert.ok(a && b); assert.equal(calls, 1);
+  await fetchTracker('nfl', '9991', undefined, fake); assert.equal(calls, 1);
+});

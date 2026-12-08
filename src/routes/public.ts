@@ -1,3 +1,4 @@
+import { fetchTracker, fallbackTracker, parseExternal } from "../services/liveTrackerService";
 import { Router } from "express";
 import { optionalAuth, type AuthRequest } from "../middleware/auth";
 import { Subscription } from "../models/Subscription";
@@ -170,6 +171,19 @@ publicRouter.get("/matches/:id/odds", async (req,res,next)=>{
     for(const row of rows){const key=`${row.bookmakerId||0}:${row.marketId||0}:${row.label}`;if(!seen.has(key)){seen.add(key);latest.push(row);}}
     res.json({data:latest});
   }catch(e){next(e)}
+});
+publicRouter.get("/matches/:id/tracker", async (req,res,next)=>{
+  try {
+    const mid=String(req.params.id); if(!/^[a-f\d]{24}$/i.test(mid)) return res.status(404).json({message:"Match not found"});
+    const m:any=await Match.findById(mid).populate("homeTeamId","name shortName logo").populate("awayTeamId","name shortName logo").lean();
+    if(!m) return res.status(404).json({message:"Match not found"});
+    const ext=parseExternal(String(m.externalId||''));
+    let data=null;
+    if(ext){ try { data=await fetchTracker('football',ext.eventId,ext.slug); } catch(e:any){ console.warn(`tracker football ${ext.eventId}: ${e?.message||e}`); } }
+    const side=(t:any,score:number)=>({name:t?.name||'',abbr:t?.shortName||'',logo:t?.logo||'',score});
+    res.set('Cache-Control','public, max-age=5');
+    res.json({data:data||fallbackTracker('football',{status:m.status,home:side(m.homeTeamId,m.homeScore),away:side(m.awayTeamId,m.awayScore)})});
+  } catch(e){next(e)}
 });
 publicRouter.get("/matches/:id", async (req,res)=>{
   const x=await Match.findById(req.params.id).populate("leagueId","name country logo").populate("homeTeamId","name shortName logo").populate("awayTeamId","name shortName logo");
