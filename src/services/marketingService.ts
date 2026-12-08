@@ -7,6 +7,8 @@ import { User } from '../models/User';
 import { getMarketingSettings, MarketingPost, type PostKind } from '../models/Marketing';
 import { emailShell, escapeHtml, sendEmail } from './emailService';
 import { notify } from './notificationService';
+import { BetOfDay } from '../models/BetOfDay';
+import { BookingCode } from '../models/BookingCode';
 
 /**
  * Self-promotion: daily Telegram posts (picks in the morning, results at night, winning streaks),
@@ -33,6 +35,31 @@ export function buildMorningPost(input: { date: Date; picks: PostPick[]; premium
   if (input.premiumCount > 0) lines.push('', `🔒 ${input.premiumCount} more Premium pick${input.premiumCount === 1 ? '' : 's'} today, with full reasoning.`);
   if (input.record.wins + input.record.losses > 0) lines.push('', `Our record (last 30 days): ${input.record.wins} won, ${input.record.losses} lost, ${winRate(input.record)}% win rate. Every result is public.`);
   lines.push('', `All picks: ${input.url}`, '', `<i>${FOOTER}</i>`);
+  return lines.join('\n');
+}
+
+export type BetPost = { kickoff: Date; home: string; away: string; league?: string; prediction: string; odds?: number; confidence?: number; risk?: string };
+export type CodePost = { bookmaker: string; code: string; label?: string; url?: string; note?: string };
+export const validCode = (c: string) => /^[A-Za-z0-9]{4,14}$/.test(c);
+
+/** Telegram HTML for the Bet of the Day post. Codes are in <code> so one tap copies them. */
+export function buildBetPost(input: { date: Date; bets: BetPost[]; codes: CodePost[]; record: Record; url: string }) {
+  const day = input.date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const lines = [`🔥 <b>BET OF THE DAY</b> · ${h(day)}`, ''];
+  for (const b of input.bets) {
+    lines.push(`⚽ <b>${h(b.home)} v ${h(b.away)}</b>${b.league ? ` · ${h(b.league)}` : ''}`, `🕒 ${clock(b.kickoff)} UTC`,
+      `➤ <b>${h(b.prediction)}</b>${b.odds ? ` @ <b>${Number(b.odds).toFixed(2)}</b>` : ''}`);
+    const meta = [b.confidence ? `Confidence ${Math.round(b.confidence)}%` : '', b.risk ? `Risk: ${h(b.risk)}` : ''].filter(Boolean).join(' · ');
+    if (meta) lines.push(meta);
+    lines.push('');
+  }
+  if (input.codes.length) {
+    lines.push('🎟 <b>Booking code</b> (tap to copy)');
+    for (const c of input.codes) lines.push(`${h(c.bookmaker)}${c.label ? ` · ${h(c.label)}` : ''}: <code>${h(c.code)}</code>${c.url ? ` — <a href="${h(c.url)}">open</a>` : ''}${c.note ? `\n<i>${h(c.note)}</i>` : ''}`);
+    lines.push('', `How to use: open the bookmaker app, go to the bet slip, choose "Booking code", paste it and load. Odds can differ slightly from ours.`, '');
+  }
+  if (input.record.wins + input.record.losses > 0) lines.push(`Record (30 days): ${input.record.wins} won, ${input.record.losses} lost, ${winRate(input.record)}% win rate. Every result is public.`, '');
+  lines.push(`Full analysis: ${input.url}`, '', `<i>${FOOTER}</i>`);
   return lines.join('\n');
 }
 
@@ -125,15 +152,26 @@ async function once(key: string, kind: PostKind, channel: 'telegram' | 'email' |
   }
 }
 
-export async function previewPost(kind: 'morning' | 'results') {
+export async function todaysBet() {
+  const date = new Date().toISOString().slice(0, 10);
+  const rows: any[] = await BetOfDay.find({ date, status: { $in: ['published', 'approved'] } }).sort({ createdAt: 1 }).limit(3)
+    .populate({ path: 'matchId', populate: [{ path: 'homeTeamId', select: 'name' }, { path: 'awayTeamId', select: 'name' }, { path: 'leagueId', select: 'name' }] }).lean();
+  const bets: BetPost[] = rows.filter((r) => r.matchId).map((r) => ({ kickoff: r.matchId.kickoff, home: r.matchId.homeTeamId?.name || 'Home', away: r.matchId.awayTeamId?.name || 'Away', league: r.matchId.leagueId?.name, prediction: r.prediction, odds: r.odds, confidence: r.confidence, risk: r.risk }));
+  const codes: CodePost[] = (await BookingCode.find({ date, kind: 'bet-of-day' }).sort({ createdAt: 1 }).lean()).map((c: any) => ({ bookmaker: c.bookmaker, code: c.code, label: c.label, url: c.url, note: c.note }));
+  return { bets, codes };
+}
+
+export async function previewPost(kind: 'morning' | 'results' | 'bet') {
   const settings = await getMarketingSettings();
-  const text = kind === 'morning'
+  const text = kind === 'bet'
+    ? buildBetPost({ date: new Date(), ...(await todaysBet()), record: await recentRecord(), url: `${site()}/bet-of-the-day` })
+    : kind === 'morning'
     ? buildMorningPost({ date: new Date(), ...(await todaysPicks(settings.morningPickCount)), record: await recentRecord(), url: `${site()}/picks` })
     : buildResultsPost({ date: new Date(), settled: await todaysSettled(), url: `${site()}/history` });
   return { telegram: text, whatsapp: toWhatsApp(text) };
 }
 
-export async function postToTelegram(kind: 'morning' | 'results', force = false) {
+export async function postToTelegram(kind: 'morning' | 'results' | 'bet', force = false) {
   const settings = await getMarketingSettings();
   if (!settings.telegramChannel) return { sent: false, reason: 'No Telegram channel set' };
   const day = new Date().toISOString().slice(0, 10);
@@ -141,6 +179,7 @@ export async function postToTelegram(kind: 'morning' | 'results', force = false)
     const { telegram } = await previewPost(kind);
     if (kind === 'results' && /0 won, 0 lost/.test(telegram)) throw new Error('No settled picks today');
     if (kind === 'morning' && /No free picks published yet/.test(telegram)) throw new Error('No free picks published yet');
+    if (kind === 'bet' && !(await todaysBet()).bets.length) throw new Error('No Bet of the Day published yet');
     await sendTelegram(settings.telegramChannel!, telegram);
     return { text: telegram, recipients: 1 };
   });
@@ -237,6 +276,7 @@ export async function runMarketingTick() {
   const out: any = {};
   if (settings.telegramEnabled && settings.telegramChannel && telegramConfigured()) {
     if (hour >= settings.morningHourUtc) out.morning = await postToTelegram('morning');
+    if (hour >= settings.morningHourUtc + 1) out.bet = await postToTelegram('bet');
     if (hour >= settings.resultsHourUtc) out.results = await postToTelegram('results');
     out.streaks = await postStreaks();
   }

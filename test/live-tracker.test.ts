@@ -266,3 +266,21 @@ test('kindForSport maps nhl', async () => {
   const { kindForSport } = await import('../src/services/liveTrackerService');
   assert.equal(kindForSport('nhl'), 'nhl');
 });
+
+test('bet of the day post: code is tap-to-copy, html is escaped, no code section when none', async () => {
+  const { buildBetPost, validCode } = await import('../src/services/marketingService');
+  const base = { date: new Date('2026-12-08T08:00:00Z'), record: { wins: 12, losses: 8 }, url: 'https://x.test/bet-of-the-day',
+    bets: [{ kickoff: new Date('2026-12-08T19:00:00Z'), home: 'Arsenal', away: 'Chelsea <b>', league: 'Premier League', prediction: 'Over 2.5 Goals', odds: 1.85, confidence: 71, risk: 'medium' }] };
+  const withCode = buildBetPost({ ...base, codes: [{ bookmaker: 'SportyBet', code: 'AB12CD', label: 'Safe' }] });
+  assert.match(withCode, /<code>AB12CD<\/code>/);
+  assert.match(withCode, /Chelsea &lt;b&gt;/);
+  assert.match(withCode, /@ <b>1\.85<\/b>/);
+  assert.match(withCode, /60% win rate/);
+  assert.match(withCode, /18\+/);
+  const none = buildBetPost({ ...base, codes: [] });
+  assert.ok(!/Booking code/.test(none));
+  assert.equal(validCode('AB12CD'), true);
+  assert.equal(validCode('ab'), false);
+  assert.equal(validCode('AB 12'), false);
+  assert.equal(validCode('<script>'), false);
+});
