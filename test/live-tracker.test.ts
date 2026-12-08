@@ -147,3 +147,99 @@ test('football feed, lineups and NBA shot coordinates are extracted', () => {
   }, 'basketball')!;
   assert.equal(b.shots.length, 1); assert.equal(b.shots[0].made, true); assert.equal(b.shots[0].team, 'home');
 });
+
+test('live alerts: kickoff, goals with baseline, full time, no burst on first sight', async () => {
+  const { diffMatch, alertText } = await import('../src/services/liveAlerts');
+  const now = new Date('2026-12-08T15:10:00Z'), ko = new Date('2026-12-08T15:00:00Z');
+  assert.deepEqual(diffMatch({ homeScore: 0, awayScore: 0, status: 'scheduled' }, { homeScore: 0, awayScore: 0, status: 'live', kickoff: ko }, now), [{ type: 'kickoff' }]);
+  assert.deepEqual(diffMatch(undefined, { homeScore: 2, awayScore: 1, status: 'live', kickoff: new Date('2026-12-08T13:30:00Z') }, now), []);
+  assert.deepEqual(diffMatch({ homeScore: 1, awayScore: 1, status: 'live' }, { homeScore: 2, awayScore: 1, status: 'live', kickoff: ko }, now), [{ type: 'goal', side: 'home' }]);
+  assert.deepEqual(diffMatch({ homeScore: 2, awayScore: 1, status: 'live' }, { homeScore: 2, awayScore: 1, status: 'live', kickoff: ko }, now), []);
+  assert.deepEqual(diffMatch({ homeScore: 2, awayScore: 1, status: 'live' }, { homeScore: 2, awayScore: 1, status: 'finished', kickoff: new Date('2026-12-08T13:00:00Z') }, now), [{ type: 'fulltime' }]);
+  assert.deepEqual(diffMatch({ homeScore: 2, awayScore: 1, status: 'live' }, { homeScore: 1, awayScore: 1, status: 'live', kickoff: ko }, now), []); // VAR: score went down
+  const m = { id: 'x', home: 'Arsenal', away: 'Chelsea', homeScore: 2, awayScore: 1, homeId: 1, awayId: 2 };
+  assert.match(alertText({ type: 'goal', side: 'home' }, m, 'Saka (12\')').title, /GOAL! Arsenal 2-1 Chelsea/);
+  assert.match(alertText({ type: 'fulltime' }, m).message, /Arsenal won/);
+});
+
+test('push subscriptions are validated', async () => {
+  const { validSubscription } = await import('../src/services/pushService');
+  assert.equal(validSubscription({ endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'a', auth: 'b' } }), true);
+  assert.equal(validSubscription({ endpoint: 'http://evil', keys: { p256dh: 'a', auth: 'b' } }), false);
+  assert.equal(validSubscription({ endpoint: 'https://x', keys: {} }), false);
+  assert.equal(validSubscription(null), false);
+});
+
+test('game scoring, names and weekly window', async () => {
+  const { scoreGuess, displayName, periodStart } = await import('../src/services/gameService');
+  assert.deepEqual(scoreGuess({ home: 2, away: 1 }, { home: 2, away: 1 }), { points: 5, outcome: 'exact' });
+  assert.deepEqual(scoreGuess({ home: 3, away: 2 }, { home: 2, away: 1 }), { points: 3, outcome: 'diff' });
+  assert.deepEqual(scoreGuess({ home: 1, away: 1 }, { home: 0, away: 0 }), { points: 3, outcome: 'diff' });
+  assert.deepEqual(scoreGuess({ home: 2, away: 0 }, { home: 3, away: 1 }), { points: 3, outcome: 'diff' });
+  assert.deepEqual(scoreGuess({ home: 3, away: 0 }, { home: 1, away: 0 }), { points: 2, outcome: 'result' });
+  assert.deepEqual(scoreGuess({ home: 1, away: 0 }, { home: 0, away: 1 }), { points: 0, outcome: 'miss' });
+  assert.deepEqual(scoreGuess({ home: 0, away: 0 }, { home: 1, away: 0 }), { points: 0, outcome: 'miss' });
+  assert.equal(displayName('Kofi Mensah Boateng'), 'Kofi B.'); assert.equal(displayName('Ama'), 'Ama'); assert.equal(displayName(''), 'Player');
+  assert.equal(periodStart('week', new Date('2026-12-10T12:00:00Z'))!.toISOString(), '2026-12-07T00:00:00.000Z'); // Thursday -> Monday
+  assert.equal(periodStart('week', new Date('2026-12-06T23:59:00Z'))!.toISOString(), '2026-11-30T00:00:00.000Z'); // Sunday -> previous Monday
+  assert.equal(periodStart('month', new Date('2026-12-10T12:00:00Z'))!.toISOString(), '2026-12-01T00:00:00.000Z');
+  assert.equal(periodStart('all'), null);
+});
+
+test('streak: consecutive days, resets, one check-in per day, reward rules', async () => {
+  const { nextStreak, rewardDue, previousDay, utcDay } = await import('../src/services/streakService');
+  assert.deepEqual(nextStreak(undefined, '2026-12-08'), { count: 1, best: 1, lastDay: '2026-12-08', changed: true });
+  assert.deepEqual(nextStreak({ count: 3, best: 5, lastDay: '2026-12-07' }, '2026-12-08'), { count: 4, best: 5, lastDay: '2026-12-08', changed: true });
+  assert.equal(nextStreak({ count: 3, best: 5, lastDay: '2026-12-08' }, '2026-12-08').changed, false);
+  assert.equal(nextStreak({ count: 9, best: 9, lastDay: '2026-12-05' }, '2026-12-08').count, 1);
+  assert.equal(nextStreak({ count: 6, best: 6, lastDay: '2026-11-30' }, '2026-12-01').count, 7);
+  assert.equal(previousDay('2026-03-01'), '2026-02-28'); assert.equal(utcDay(new Date('2026-12-08T23:59:59Z')), '2026-12-08');
+  const now = new Date('2026-12-08T10:00:00Z'), old = new Date('2026-01-01');
+  assert.equal(rewardDue(7, undefined, old, now), true); assert.equal(rewardDue(6, undefined, old, now), false);
+  assert.equal(rewardDue(14, new Date('2026-12-04T10:00:00Z'), old, now), false); assert.equal(rewardDue(14, new Date('2026-11-30T10:00:00Z'), old, now), true);
+  assert.equal(rewardDue(7, undefined, new Date('2026-12-08T02:00:00Z'), now), false); // brand-new account
+});
+
+test('chat validation blocks spam and enforces limits', async () => {
+  const { validateChat, allow, chatOpen } = await import('../src/services/chatService');
+  assert.deepEqual(validateChat('  What a   goal!  '), { ok: true, text: 'What a goal!' });
+  for (const bad of ['', 'check bit.ly/x www.tips.com', 'join t.me/fixedtips', 'dm me for sure odds', 'call 0244123456', 'ask @tipsking now', 'aaaaaaaaaaaa', 'x'.repeat(281), 'visit mytips.com']) assert.equal(validateChat(bad).ok, false, bad);
+  assert.equal(allow('k1', 2, 1000, 0), true); assert.equal(allow('k1', 2, 1000, 10), true); assert.equal(allow('k1', 2, 1000, 20), false); assert.equal(allow('k1', 2, 1000, 1500), true);
+  const now = new Date('2026-12-08T12:00:00Z');
+  assert.equal(chatOpen({ status: 'live', kickoff: new Date('2026-12-08T11:00:00Z') }, now), true);
+  assert.equal(chatOpen({ status: 'scheduled', kickoff: new Date('2026-12-10T11:00:00Z') }, now), false);
+  assert.equal(chatOpen({ status: 'scheduled', kickoff: new Date('2026-12-09T08:00:00Z') }, now), true);
+  assert.equal(chatOpen({ status: 'finished', kickoff: new Date('2026-12-07T10:00:00Z') }, now), false);
+});
+
+test('highlights: only matching official videos are accepted', async () => {
+  const { pickBest, youtubeId, manualClip, normalise } = await import('../src/services/highlightService');
+  const ko = new Date('2026-12-08T15:00:00Z');
+  const items = [
+    { title: 'ARSENAL REACT to Chelsea win | Reaction', channelId: 'UCok', publishedAt: '2026-12-08T18:00:00Z' },
+    { title: 'Arsenal 2-1 Chelsea | Premier League Highlights', channelId: 'UCfan', publishedAt: '2026-12-08T18:30:00Z' },
+    { title: 'Arsenal 2-1 Chelsea | Extended Highlights', channelId: 'UCok', publishedAt: '2026-12-08T19:00:00Z' },
+    { title: 'Arsenal v Chelsea | Highlights', channelId: 'UCok', publishedAt: '2026-12-01T19:00:00Z' }
+  ];
+  assert.equal(pickBest(items, 'Arsenal', 'Chelsea', ko, ['UCok'])!.title, 'Arsenal 2-1 Chelsea | Extended Highlights');
+  assert.equal(pickBest(items, 'Arsenal', 'Chelsea', ko, ['UCnone']), null);
+  assert.equal(pickBest(items, 'Arsenal', 'Liverpool', ko, ['UCok']), null);
+  assert.equal(pickBest([{ title: 'Manchester United vs Man City Highlights', publishedAt: '2026-12-08T18:00:00Z' }], 'Manchester United', 'Manchester City', ko)?.title !== undefined, true);
+  assert.equal(normalise('Atlético Madrid FC'), 'atletico madrid');
+  assert.equal(youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5'), 'dQw4w9WgXcQ'); assert.equal(youtubeId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(youtubeId('https://evil.com/watch?v=dQw4w9WgXcQ'), null); assert.equal(youtubeId('javascript:alert(1)'), null);
+  assert.match(manualClip('https://youtu.be/dQw4w9WgXcQ').embedUrl, /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ/);
+  assert.throws(() => manualClip('https://vimeo.com/1'));
+});
+
+test('weekly recap email and live channel post text', async () => {
+  const { buildRecapEmail } = await import('../src/services/recapService');
+  const html = buildRecapEmail({ name: 'Kofi <b>', picks: { won: 3, lost: 1, profit: 4.5 }, game: { points: 12, rank: 4, played: 5 }, fixtures: [{ label: 'Arsenal vs Chelsea', when: 'Sat, 12 Dec 15:00' }], topTipster: { name: 'AI Alpha', wins: 7, losses: 2 }, streak: 3, unsubscribe: 'https://x/u' });
+  assert.match(html, /Kofi &lt;b&gt;/); assert.match(html, /3 won, 1 lost/); assert.match(html, /rank #4/); assert.match(html, /Arsenal vs Chelsea/); assert.match(html, /AI Alpha/); assert.match(html, /Unsubscribe/);
+  const { buildLivePost, liveLeagueMatch } = await import('../src/services/liveChannel');
+  const m = { id: 'abc', home: 'Arsenal', away: 'Chelsea & Co', homeScore: 2, awayScore: 1, homeId: 1, awayId: 2 };
+  const t = buildLivePost({ type: 'goal', side: 'home' }, m, { scorer: 'Saka' });
+  assert.match(t, /GOAL!/); assert.match(t, /Chelsea &amp; Co/); assert.match(t, /\/matches\/abc/); assert.match(t, /Saka scores for Arsenal/);
+  assert.equal(buildLivePost({ type: 'kickoff' }, m, {}), '');
+  assert.equal(liveLeagueMatch('English Premier League', 'premier, la liga'), true); assert.equal(liveLeagueMatch('Ghana Premier League', ''), false);
+});

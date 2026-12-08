@@ -1,4 +1,9 @@
 import { fetchLiveFootball, fetchFixtures, fetchFixturesBetween, syncFixtures, syncLiveFixtures, syncUpcomingOdds } from './providerService';
+import { runHighlightFinder } from './highlightService';
+import { registerLiveChannel } from './liveChannel';
+import { sendWeeklyRecaps } from './recapService';
+import { settleGame } from './gameService';
+import { runLiveAlerts } from './liveAlerts';
 import { backfillHistory } from './espnFootball';
 import { Match } from '../models/Match';
 import { SyncJob } from '../models/SyncJob';
@@ -275,7 +280,7 @@ export function startScheduler(){
 
   // The free ESPN feed is polled gently: odds every 10 minutes, live scores every minute.
   const odds=async()=>{try{await syncUpcomingOdds(40);}catch(e){console.error('Odds sync failed',e);}finally{setTimeout(odds,10*60*1000);}}; setTimeout(odds,20*1000);
-  const live=async()=>{try{await runSync('live');await settleFinishedResults();}catch(e){console.error('Live sync failed',e);}finally{setTimeout(live,60*1000);}}; setTimeout(live,10*1000);
+  const live=async()=>{try{await runSync('live');await settleFinishedResults();}catch(e){console.error('Live sync failed',e);}try{await runLiveAlerts();}catch(e){console.error('Live alerts failed',e);}try{await settleGame();}catch(e){console.error('Game settlement failed',e);}finally{setTimeout(live,60*1000);}}; setTimeout(live,10*1000);
   const lapsed=async()=>{try{if(paystackEnabled()) await expireLapsedPaystackSubscriptions();}catch(e){console.error('Paystack expiry sweep failed',e);}
     try{await removeLapsedMembers();}catch(e){console.error('Telegram Premium sweep failed',e);}
     // Once a day (first hourly run after 03:00 UTC): pause markets that keep losing.
@@ -286,9 +291,12 @@ export function startScheduler(){
   // AI tipsters post once a day (the loop retries every 2 hours and skips personas that already posted).
   void ensureAiTipsters().catch(e=>console.error('AI tipster setup failed',e));
   const aiTipsters=async()=>{try{await runAiTipsters();}catch(e){console.error('AI tipsters failed',e);}finally{setTimeout(aiTipsters,2*60*60*1000);}}; setTimeout(aiTipsters,8*60*1000);
+  // Live match posts to the public Telegram channel, and highlight clips for finished games (a few per run).
+  registerLiveChannel();
+  const highlights=async()=>{try{await runHighlightFinder(3);}catch(e){console.error('Highlight finder failed',e);}finally{setTimeout(highlights,15*60*1000);}}; setTimeout(highlights,7*60*1000);
   // Marketing: Telegram posts, streaks, digest emails and expiry reminders (each job checks if it's due).
   const marketing=async()=>{try{await runMarketingTick();}catch(e){console.error('Marketing tick failed',e);}
-    try{await runFavoriteAlerts();}catch(e){console.error('Favourite alerts failed',e);}finally{setTimeout(marketing,10*60*1000);}}; setTimeout(marketing,6*60*1000);
+    try{await runFavoriteAlerts();}catch(e){console.error('Favourite alerts failed',e);}try{await sendWeeklyRecaps();}catch(e){console.error('Weekly recap failed',e);}finally{setTimeout(marketing,10*60*1000);}}; setTimeout(marketing,6*60*1000);
   // AI pre-kickoff review once lineups are confirmed (every 10 minutes).
   const lineupChecks=async()=>{try{await runLineupChecks();}catch(e){console.error('AI lineup check failed',e);}finally{setTimeout(lineupChecks,10*60*1000);}}; setTimeout(lineupChecks,3*60*1000);
   const results=async()=>{try{await settleFinishedResults();}catch(e){console.error('Result settlement failed',e);}finally{setTimeout(results,60*1000);}}; setTimeout(results,45*1000);

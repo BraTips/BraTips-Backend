@@ -14,6 +14,7 @@ export interface IMarketingSettings extends Document {
   premiumChannelEnabled: boolean;
   premiumChatId?: string;
   premiumChannelName?: string;
+  telegramLiveEnabled?: boolean; liveLeagues?: string; telegramPublicUrl?: string; whatsappChannelUrl?: string; weeklyRecapEnabled?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -33,7 +34,12 @@ const settings = new Schema<IMarketingSettings>({
   // Private Premium group or channel (numeric id, -100...). The bot must be an admin that can invite and ban users.
   premiumChannelEnabled: { type: Boolean, default: false },
   premiumChatId: { type: String, trim: true },
-  premiumChannelName: { type: String, trim: true, default: 'BraTipsters Premium' }
+  premiumChannelName: { type: String, trim: true, default: 'BraTipsters Premium' },
+  // Live match-day posts (goals and full time) to the public channel: only for games we have a pick on, plus leagues listed here (comma separated names).
+  telegramLiveEnabled: { type: Boolean, default: false }, liveLeagues: { type: String, trim: true },
+  // Public join links shown on the website (t.me/... and the WhatsApp channel link).
+  telegramPublicUrl: { type: String, trim: true }, whatsappChannelUrl: { type: String, trim: true },
+  weeklyRecapEnabled: { type: Boolean, default: true }
 }, { timestamps: true });
 export const MarketingSettings = model<IMarketingSettings>('MarketingSettings', settings);
 export async function getMarketingSettings() {

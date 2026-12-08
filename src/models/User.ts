@@ -4,6 +4,9 @@ export type UserRole = "user" | "admin" | "tipster";
 export type UserStatus = "active" | "suspended";
 
 export interface IUser extends Document {
+  alertPrefs?: { goals?: boolean; results?: boolean; picks?: boolean; tipsters?: boolean };
+  streak?: { count: number; best: number; lastDay?: string; lastRewardAt?: Date; rewards: number };
+  lastHomeSeenAt?: Date; weeklyRecapAt?: Date;
   email: string; passwordHash: string; name: string;
   role: UserRole; status: UserStatus; seeded?: boolean;
   referralCode?: string; referredBy?: import('mongoose').Types.ObjectId; premiumUntil?: Date; marketingOptIn?: boolean; lastDigestAt?: Date; telegramUserId?: string; telegramUsername?: string; telegramJoinedAt?: Date; favoriteTeams?: import('mongoose').Types.ObjectId[]; favoriteLeagues?: import('mongoose').Types.ObjectId[]; monthlyStakeLimit?: number; pendingStakeLimit?: number; pendingLimitAt?: Date; breakUntil?: Date; createdAt: Date; updatedAt: Date;
@@ -33,7 +36,13 @@ const schema = new Schema<IUser>({
   monthlyStakeLimit: { type: Number, min: 0 },
   pendingStakeLimit: { type: Number, min: 0 },
   pendingLimitAt: Date,
-  breakUntil: Date
+  breakUntil: Date,
+  // Alert categories. Missing = on, so existing members get alerts until they switch a category off.
+  alertPrefs: { goals: { type: Boolean }, results: { type: Boolean }, picks: { type: Boolean }, tipsters: { type: Boolean } },
+  // Daily Bet of the Day check-in streak (days are UTC dates, YYYY-MM-DD).
+  streak: { count: { type: Number, default: 0 }, best: { type: Number, default: 0 }, lastDay: String, lastRewardAt: Date, rewards: { type: Number, default: 0 } },
+  lastHomeSeenAt: Date,
+  weeklyRecapAt: Date
 }, { timestamps: true });
 schema.index({ favoriteTeams: 1 });
 schema.index({ favoriteLeagues: 1 });

@@ -14,6 +14,10 @@ const schema = z.object({
   // Football match simulator (sports-engine /v1/football/*). off = not called, shadow = computed and logged only, blend = mixed into the score grid.
   FOOTBALL_SIM_MODE: z.enum(['off','shadow','blend']).default('off'), FOOTBALL_SIM_WEIGHT: z.coerce.number().min(0).max(1).default(0.35), FOOTBALL_SIM_RUNS: z.coerce.number().int().min(200).max(10000).default(1500),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+  // Web push (generate once with `npx web-push generate-vapid-keys`).
+  VAPID_PUBLIC_KEY: z.string().optional(), VAPID_PRIVATE_KEY: z.string().optional(), VAPID_SUBJECT: z.string().default('mailto:support@bratipsters.com'),
+  // Match highlights: official YouTube channels (comma separated channel ids) and an optional Scorebat token.
+  YOUTUBE_API_KEY: z.string().optional(), HIGHLIGHT_CHANNEL_IDS: z.string().optional(), SCOREBAT_TOKEN: z.string().optional(),
   BILLING_PROVIDER: z.enum(['paystack','stripe']).optional(),
   PAYSTACK_SECRET_KEY: z.string().optional(), PAYSTACK_CURRENCY: z.string().default('GHS'),
   PAYSTACK_PLAN_LITE_MONTHLY: z.string().optional(), PAYSTACK_PLAN_PREMIUM_MONTHLY: z.string().optional(), PAYSTACK_PLAN_LITE_YEARLY: z.string().optional(), PAYSTACK_PLAN_PREMIUM_YEARLY: z.string().optional()
