@@ -41,6 +41,8 @@ app.use("/api/v1",resultsRouter);
 app.use("/api/v1",telegramRouter);
 app.use("/api/v1",publicRouter);
 app.use("/api/v1/admin/ai",aiAdminRouter);
+// Account-specific responses must never be stored or shared by a proxy/CDN or the browser.
+app.use(["/api/v1/me","/api/v1/admin","/api/v1/auth"],(_req,res,next)=>{res.set("Cache-Control","private, no-store");res.vary("Authorization");next();});
 app.use("/api/v1/admin/football-sim",footballSimAdminRouter);
 app.use("/api/v1/admin/marketing",marketingAdminRouter);
 app.use("/api/v1/admin/email",adminEmailRouter);
