@@ -147,3 +147,25 @@ test('football feed, lineups and NBA shot coordinates are extracted', () => {
   }, 'basketball')!;
   assert.equal(b.shots.length, 1); assert.equal(b.shots[0].made, true); assert.equal(b.shots[0].team, 'home');
 });
+
+test('live alerts: kickoff, goals with baseline, full time, no burst on first sight', async () => {
+  const { diffMatch, alertText } = await import('../src/services/liveAlerts');
+  const now = new Date('2026-12-08T15:10:00Z'), ko = new Date('2026-12-08T15:00:00Z');
+  assert.deepEqual(diffMatch({ homeScore: 0, awayScore: 0, status: 'scheduled' }, { homeScore: 0, awayScore: 0, status: 'live', kickoff: ko }, now), [{ type: 'kickoff' }]);
+  assert.deepEqual(diffMatch(undefined, { homeScore: 2, awayScore: 1, status: 'live', kickoff: new Date('2026-12-08T13:30:00Z') }, now), []);
+  assert.deepEqual(diffMatch({ homeScore: 1, awayScore: 1, status: 'live' }, { homeScore: 2, awayScore: 1, status: 'live', kickoff: ko }, now), [{ type: 'goal', side: 'home' }]);
+  assert.deepEqual(diffMatch({ homeScore: 2, awayScore: 1, status: 'live' }, { homeScore: 2, awayScore: 1, status: 'live', kickoff: ko }, now), []);
+  assert.deepEqual(diffMatch({ homeScore: 2, awayScore: 1, status: 'live' }, { homeScore: 2, awayScore: 1, status: 'finished', kickoff: new Date('2026-12-08T13:00:00Z') }, now), [{ type: 'fulltime' }]);
+  assert.deepEqual(diffMatch({ homeScore: 2, awayScore: 1, status: 'live' }, { homeScore: 1, awayScore: 1, status: 'live', kickoff: ko }, now), []); // VAR: score went down
+  const m = { id: 'x', home: 'Arsenal', away: 'Chelsea', homeScore: 2, awayScore: 1, homeId: 1, awayId: 2 };
+  assert.match(alertText({ type: 'goal', side: 'home' }, m, 'Saka (12\')').title, /GOAL! Arsenal 2-1 Chelsea/);
+  assert.match(alertText({ type: 'fulltime' }, m).message, /Arsenal won/);
+});
+
+test('push subscriptions are validated', async () => {
+  const { validSubscription } = await import('../src/services/pushService');
+  assert.equal(validSubscription({ endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: 'a', auth: 'b' } }), true);
+  assert.equal(validSubscription({ endpoint: 'http://evil', keys: { p256dh: 'a', auth: 'b' } }), false);
+  assert.equal(validSubscription({ endpoint: 'https://x', keys: {} }), false);
+  assert.equal(validSubscription(null), false);
+});

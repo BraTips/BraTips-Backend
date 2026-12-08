@@ -1,4 +1,5 @@
 import { fetchLiveFootball, fetchFixtures, fetchFixturesBetween, syncFixtures, syncLiveFixtures, syncUpcomingOdds } from './providerService';
+import { runLiveAlerts } from './liveAlerts';
 import { backfillHistory } from './espnFootball';
 import { Match } from '../models/Match';
 import { SyncJob } from '../models/SyncJob';
@@ -275,7 +276,7 @@ export function startScheduler(){
 
   // The free ESPN feed is polled gently: odds every 10 minutes, live scores every minute.
   const odds=async()=>{try{await syncUpcomingOdds(40);}catch(e){console.error('Odds sync failed',e);}finally{setTimeout(odds,10*60*1000);}}; setTimeout(odds,20*1000);
-  const live=async()=>{try{await runSync('live');await settleFinishedResults();}catch(e){console.error('Live sync failed',e);}finally{setTimeout(live,60*1000);}}; setTimeout(live,10*1000);
+  const live=async()=>{try{await runSync('live');await settleFinishedResults();}catch(e){console.error('Live sync failed',e);}try{await runLiveAlerts();}catch(e){console.error('Live alerts failed',e);}finally{setTimeout(live,60*1000);}}; setTimeout(live,10*1000);
   const lapsed=async()=>{try{if(paystackEnabled()) await expireLapsedPaystackSubscriptions();}catch(e){console.error('Paystack expiry sweep failed',e);}
     try{await removeLapsedMembers();}catch(e){console.error('Telegram Premium sweep failed',e);}
     // Once a day (first hourly run after 03:00 UTC): pause markets that keep losing.
