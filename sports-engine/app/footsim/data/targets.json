@@ -1,0 +1,22 @@
+{
+ "source": "StatsBomb open data, Premier League 2015/16, 45-match sample, per team per match, excl. penalties",
+ "n_team_matches": 90,
+ "targets": {
+  "passes": 440.0889,
+  "passCompl": 0.7773,
+  "takeOns": 17.8333,
+  "toRate": 0.605,
+  "shots": 12.8222,
+  "conv": 0.0841,
+  "xgShot": 0.0906,
+  "sotRate": 0.2912,
+  "blocked": 4.2222,
+  "fouls": 12.2111,
+  "corners": 5.2667,
+  "crosses": 11.6,
+  "offsides": 1.6889,
+  "yellow": 1.3111,
+  "red": 0.1,
+  "goals": 1.0778
+ }
+}

@@ -11,6 +11,8 @@ const schema = z.object({
   CORS_ORIGINS: z.string().optional(),
   EMAIL_CONFIG_ENCRYPTION_KEY: z.string().min(32).optional(), CLOUDFLARE_ACCOUNT_ID: z.string().optional(), OPENAI_API_KEY: z.string().optional(), OPENAI_MODEL: z.string().default('gpt-5.6-luna'),
   SPORTS_ENGINE_URL: z.string().min(1).default('http://localhost:8000'), SPORTS_ENGINE_TOKEN: z.string().optional(), SPORTS_ENABLED: z.string().default('nba,nfl,mlb'), AI_TIPSTERS_ENABLED: z.string().default('true'),
+  // Football match simulator (sports-engine /v1/football/*). off = not called, shadow = computed and logged only, blend = mixed into the score grid.
+  FOOTBALL_SIM_MODE: z.enum(['off','shadow','blend']).default('off'), FOOTBALL_SIM_WEIGHT: z.coerce.number().min(0).max(1).default(0.35), FOOTBALL_SIM_RUNS: z.coerce.number().int().min(200).max(10000).default(1500),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   BILLING_PROVIDER: z.enum(['paystack','stripe']).optional(),
   PAYSTACK_SECRET_KEY: z.string().optional(), PAYSTACK_CURRENCY: z.string().default('GHS'),

@@ -6,6 +6,9 @@ import { aiSelectForMatch } from './aiPredictionService';
 import { getAiSettings, type IAiSettings } from '../models/AiSettings';
 import { isPaused } from '../utils/markets';
 import { mapPool } from './openaiClient';
+import { env } from '../config/env';
+import { SimShadow } from '../models/SimShadow';
+import { teamStrengths, simulateMatch, blendScores } from './footballSimService';
 
 export type Horizon = 'daily' | 'weekly';
 
@@ -91,6 +94,35 @@ function poissonMarkets(lh:number,la:number){
   const home=sumScores(scores,x=>x.home>x.away),draw=sumScores(scores,x=>x.home===x.away),away=sumScores(scores,x=>x.home<x.away);
   const over25=sumScores(scores,x=>x.home+x.away>2.5),btts=sumScores(scores,x=>x.home>0&&x.away>0);
   return {home,draw,away,over25,under25:1-over25,btts,noBtts:1-btts,scores,lh,la};
+}
+
+function marketsFromScores(scores:ScoreCell[],lh:number,la:number){
+  const home=sumScores(scores,x=>x.home>x.away),draw=sumScores(scores,x=>x.home===x.away),away=sumScores(scores,x=>x.home<x.away);
+  const over25=sumScores(scores,x=>x.home+x.away>2.5),btts=sumScores(scores,x=>x.home>0&&x.away>0);
+  return {home,draw,away,over25,under25:1-over25,btts,noBtts:1-btts,scores,lh,la};
+}
+
+/**
+ * Football match simulator hook (sports-engine footsim). off: untouched. shadow: the simulation is run and stored
+ * next to the Poisson numbers (SimShadow) and exposed as modelScores.sim, picks are unchanged. blend: the simulated
+ * score grid is mixed into the Poisson grid with weight FOOTBALL_SIM_WEIGHT, so every market stays consistent.
+ */
+async function withSimulation(match:any, pm:ReturnType<typeof poissonMarkets>, ctx:{stats:Map<string,TeamStats>;league:{home:number;away:number}}){
+  if(env.FOOTBALL_SIM_MODE==='off') return pm as ReturnType<typeof poissonMarkets> & {simMg?:any};
+  try{
+    const hid=String(match.homeTeamId?._id||match.homeTeamId), aid=String(match.awayTeamId?._id||match.awayTeamId);
+    const hs=teamStrengths(ctx.stats.get(hid),ctx.league), as=teamStrengths(ctx.stats.get(aid),ctx.league);
+    const share=ctx.league.home/((ctx.league.home+ctx.league.away)||1);
+    const sim=await simulateMatch(String(match._id),{name:match.homeTeamId?.name||'Home',...hs},{name:match.awayTeamId?.name||'Away',...as},share,(ctx.league.home+ctx.league.away)/2);
+    if(!sim) return pm as ReturnType<typeof poissonMarkets> & {simMg?:any};
+    const weight=env.FOOTBALL_SIM_MODE==='blend'?env.FOOTBALL_SIM_WEIGHT:0;
+    const simMg=marketsFromScores(sim.scores,pm.lh,pm.la);
+    await SimShadow.updateOne({matchId:match._id},{$set:{mode:env.FOOTBALL_SIM_MODE,weight,sims:sim.sims,engine:sim.engine,
+      sim:{home:sim.home,draw:sim.draw,away:sim.away,over25:sim.over25,btts:sim.btts,xgHome:sim.xgHome,xgAway:sim.xgAway,goalsHome:sim.goalsHome,goalsAway:sim.goalsAway},
+      poisson:{home:pm.home,draw:pm.draw,away:pm.away,over25:pm.over25,btts:pm.btts,lh:pm.lh,la:pm.la}}},{upsert:true}).catch(()=>undefined);
+    const base=weight>0?marketsFromScores(blendScores(pm.scores,sim.scores,weight),pm.lh,pm.la):pm;
+    return {...base,simMg};
+  }catch(e:any){ console.warn('[footsim] ensemble hook failed:',String(e?.message||e)); return pm as ReturnType<typeof poissonMarkets> & {simMg?:any}; }
 }
 
 function normaliseText(value:string){
@@ -288,7 +320,7 @@ function buildCandidate(match:any, type:string, odd:any|undefined, mg:any, ep:an
     || (oddValue>=1.75 && prob>=0.48 && value>=0.04 && agreement>=0.65)
     || (isAdvancedMarket(type) && confidence>=66)
   );
-  return {match,market:typeLabel(type),marketType:type,odds:oddValue,oddsSource,probability:prob,implied:market,value,confidence,premium,modelAgreement:agreement,analysis:`Ensemble: Poisson ${round(base*100,1)}%, Elo ${round(eloBase*100,1)}%${oddsSource==='bookmaker'?`, market ${round(market*100,1)}%`:''}. Estimated value ${round(value*100,1)}%.`,modelScores:{poisson:base,elo:eloBase,market}};
+  return {match,market:typeLabel(type),marketType:type,odds:oddValue,oddsSource,probability:prob,implied:market,value,confidence,premium,modelAgreement:agreement,analysis:`Ensemble: Poisson ${round(base*100,1)}%, Elo ${round(eloBase*100,1)}%${oddsSource==='bookmaker'?`, market ${round(market*100,1)}%`:''}. Estimated value ${round(value*100,1)}%.`,modelScores:{poisson:base,elo:eloBase,market,...(mg.simMg&&Number.isFinite(probabilityFor(type,mg.simMg))?{sim:probabilityFor(type,mg.simMg)}:{})}};
 }
 
 function chooseCandidates(match:any, odds:any[], mg:any, ep:any):Candidate[]{
@@ -351,7 +383,7 @@ async function predictMatch(match:any, horizon:Horizon, ctx:GenerationContext, u
   if(already) return {created:[] as any[], premium:0, publicCount:0, ai:false, skipped:false, existing:true};
   const odds=await getOdds(match._id);
   const {raw}=await providerData(match,ctx);
-  const eg=expectedGoals(match,ctx.stats,ctx.league); const pm=poissonMarkets(eg.home,eg.away); const ep=eloProbabilities(match,ctx.elo);
+  const eg=expectedGoals(match,ctx.stats,ctx.league); const pm=await withSimulation(match,poissonMarkets(eg.home,eg.away),ctx); const ep=eloProbabilities(match,ctx.elo);
   let candidates=chooseCandidates(match,odds,pm,ep);
   if(!candidates.length) candidates=[fallbackCandidate(match,pm)];
   // Markets paused in the admin panel (by hand or by the auto-pause rule) are never published.

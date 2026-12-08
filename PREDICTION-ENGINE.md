@@ -66,3 +66,6 @@ Six AI tipster accounts (`src/services/aiTipsterService.ts`): BraAI Value Hunter
 - **Search previews:** `/preview/:slug` pages and `/sitemap.xml`, rendered by the backend (`src/routes/seo.ts`) and served on the main domain through the Vercel rewrites in the public repo.
 - **Morning email:** opt-in only (checkbox at sign-up, toggle in the dashboard), with a signed unsubscribe link.
 - **Expiry reminders:** in-app and email reminders before Premium that won't renew by itself ends (mobile money payments and referral days).
+
+## Football simulator (optional)
+An agent-based match simulator (see `sports-engine/FOOTSIM.md`) can run in `shadow` or `blend` mode via `FOOTBALL_SIM_MODE`. Default is `off`.

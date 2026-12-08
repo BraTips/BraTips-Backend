@@ -6,6 +6,7 @@ stores the picks and settles them. Run: uvicorn app.main:app --port 8000
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 import os
 import threading
 import time
@@ -16,9 +17,16 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from . import sources
 from .config import SPORTS
 from .model import Ratings, build_ratings, candidates
+from .football_routes import make_router as football_router, start_warmup_thread
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title="BraTips sports engine", version="1.0")
+@asynccontextmanager
+async def lifespan(_app):
+    start_warmup_thread()  # compile / load the footsim kernel in the background
+    yield
+
+
+app = FastAPI(title="BraTips sports engine", version="1.1", lifespan=lifespan)
 
 REFRESH_SECONDS = int(os.getenv("RATINGS_REFRESH_SECONDS", str(6 * 3600)))
 TOKEN = os.getenv("SPORTS_ENGINE_TOKEN", "")
@@ -29,6 +37,9 @@ _locks = {s: threading.Lock() for s in SPORTS}
 def auth(x_engine_token: str | None = Header(default=None)):
     if TOKEN and x_engine_token != TOKEN:
         raise HTTPException(status_code=401, detail="Invalid engine token")
+
+
+app.include_router(football_router(auth))
 
 
 def sport_cfg(sport: str):
