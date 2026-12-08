@@ -1,6 +1,6 @@
 import { Schema, model, type Document } from 'mongoose';
 
-export type SportKey = 'nba' | 'nfl' | 'mlb' | 'nhl';
+export type SportKey = 'nba' | 'nfl' | 'mlb' | 'nhl' | 'tennis' | 'mma';
 type Side = { externalId?: string; name: string; abbr?: string; logo?: string };
 
 /** NBA / NFL / MLB / NHL game, fed by the Python sports engine (ESPN schedule + model data). */
@@ -16,7 +16,7 @@ export interface ISportGame extends Document {
 
 const side = new Schema({ externalId: String, name: String, abbr: String, logo: String }, { _id: false });
 const schema = new Schema<ISportGame>({
-  sport: { type: String, enum: ['nba', 'nfl', 'mlb', 'nhl'], required: true, index: true },
+  sport: { type: String, enum: ['nba', 'nfl', 'mlb', 'nhl', 'tennis', 'mma'], required: true, index: true },
   externalId: { type: String, required: true, unique: true },
   league: String,
   kickoff: { type: Date, required: true, index: true },

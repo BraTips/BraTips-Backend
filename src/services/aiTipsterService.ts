@@ -20,7 +20,7 @@ import { notifyMany } from './notificationService';
  */
 
 type Persona = {
-  key: string; username: string; name: string; sports: Array<'football' | 'nba' | 'nfl' | 'mlb' | 'nhl'>;
+  key: string; username: string; name: string; sports: Array<'football' | 'nba' | 'nfl' | 'mlb' | 'nhl' | 'tennis' | 'mma'>;
   bio: string; expertise: string[]; picksPerDay: number; minOdds: number; maxOdds: number;
   marketFilter?: RegExp; rank: 'value' | 'probability' | 'balanced'; premiumFromOdds?: number; style: string;
 };
@@ -46,7 +46,13 @@ export const PERSONAS: Persona[] = [
     style: 'Baseball analyst. Prefers moneyline underdogs with an edge and well-priced totals.' },
   { key: 'frost', username: 'BraAI_Frost', name: 'BraAI Frost', sports: ['nhl'], picksPerDay: 3, minOdds: 1.5, maxOdds: 3.2, rank: 'balanced', premiumFromOdds: 2.1,
     bio: 'AI tipster for the NHL: moneylines, puck lines and totals from Elo and goal-scoring projections.', expertise: ['NHL', 'Ice hockey'],
-    style: 'Hockey analyst. Looks for well-priced totals and puck-line value; goals are rare, so it is selective.' }
+    style: 'Hockey analyst. Looks for well-priced totals and puck-line value; goals are rare, so it is selective.' },
+  { key: 'ace', username: 'BraAI_Ace', name: 'BraAI Ace', sports: ['tennis'], picksPerDay: 3, minOdds: 1.4, maxOdds: 3.0, rank: 'balanced', premiumFromOdds: 2.0,
+    bio: 'AI tipster for ATP and WTA tennis: match winners from Elo ratings with court-surface adjustments.', expertise: ['Tennis', 'ATP', 'WTA'],
+    style: 'Tennis analyst. Match winners only, with a lean toward players whose surface record backs the rating.' },
+  { key: 'octagon', username: 'BraAI_Octagon', name: 'BraAI Octagon', sports: ['mma'], picksPerDay: 2, minOdds: 1.4, maxOdds: 3.2, rank: 'value', premiumFromOdds: 2.0,
+    bio: 'AI tipster for UFC: fight winners from Elo ratings built on past results.', expertise: ['UFC', 'MMA'],
+    style: 'MMA analyst. Few, careful picks: fights are volatile, so it avoids thin data and short prices.' }
 ];
 
 export async function ensureAiTipsters() {

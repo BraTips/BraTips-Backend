@@ -230,7 +230,11 @@ publicRouter.get("/tipsters/rankings", async(req,res,next)=>{try{
   const data=rows.map((r:any)=>{const p=by.get(String(r._id)); const settled=Number(r.settled||0); const profit=Number(r.profit||0); const odds=Number(r.oddsSum||0); return p?{userId:String(r._id),username:p.username,country:p.country,profilePhoto:p.profilePhoto,isAi:Boolean(p.isAi),settled,wins:Number(r.wins||0),losses:Number(r.losses||0),profit,winRate:settled?Number(r.wins||0)/settled*100:0,roi:odds?profit/odds*100:0}:null}).filter(Boolean);
   data.sort((a:any,b:any)=>b.profit-a.profit||b.roi-a.roi||b.winRate-a.winRate); res.json({data,month:`${year}-${String(month).padStart(2,'0')}`});
 }catch(e){next(e)}});
-publicRouter.get("/tipsters/:username", async(req,res,next)=>{try{const profile=await TipsterProfile.findOne({username:req.params.username,active:true}).select("userId username bio country expertise profilePhoto totalTips wins losses profit roi currentStreak longestStreak isAi aiPersona");if(!profile)return res.status(404).json({message:"Tipster not found"});const predictions=await Prediction.find({tipsterId:profile.userId,status:{ $in:["published","won","lost","void"]}}).populate({path:'matchId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({publishedAt:-1,createdAt:-1}).limit(100);res.json({data:{profile,predictions}});}catch(e){next(e)}});
+publicRouter.get("/tipsters/:username", optionalAuth, async(req:AuthRequest,res,next)=>{try{const profile=await TipsterProfile.findOne({username:req.params.username,active:true}).select("userId username bio country expertise profilePhoto totalTips wins losses profit roi currentStreak longestStreak isAi aiPersona");if(!profile)return res.status(404).json({message:"Tipster not found"});const predictions=await Prediction.find({tipsterId:profile.userId,status:{ $in:["published","won","lost","void"]}}).populate({path:'matchId',populate:[{path:'homeTeamId',select:'name shortName logo'},{path:'awayTeamId',select:'name shortName logo'},{path:'leagueId',select:'name logo'}]}).sort({publishedAt:-1,createdAt:-1}).limit(100).lean();
+  // Premium picks stay hidden from non-subscribers (the owner always sees their own).
+  const viewerPremium=await hasPremium(req.user?.id); const isOwner=String(req.user?.id||'')===String(profile.userId);
+  const masked=predictions.map((p:any)=>p.isPremium&&!viewerPremium&&!isOwner?{...p,prediction:undefined,odds:undefined,confidence:undefined,analysis:undefined,modelScore:undefined,expectedValue:undefined,modelAgreement:undefined,aiProbability:undefined,keyFactors:undefined,aiReview:undefined,locked:true,lockReason:'Premium subscription required'}:{...p,locked:false});
+  res.json({data:{profile,predictions:masked},premium:viewerPremium});}catch(e){next(e)}});
 publicRouter.get("/predictions", optionalAuth, async(req:AuthRequest,res,next)=>{try{
   const page=Math.max(Number(req.query.page)||1,1),limit=Math.min(Math.max(Number(req.query.limit)||30,1),50);
   const search=typeof req.query.search==='string'?req.query.search.trim():'';
@@ -239,7 +243,7 @@ publicRouter.get("/predictions", optionalAuth, async(req:AuthRequest,res,next)=>
   const filter:any={status:{ $in:["published","won","lost","void"]}};
   const sport=typeof req.query.sport==='string'?req.query.sport.toLowerCase():'';
   if(sport==='football') filter.sport={$in:['football',null]};
-  else if(['nba','nfl','mlb','nhl'].includes(sport)) filter.sport=sport;
+  else if(['nba','nfl','mlb','nhl','tennis','mma'].includes(sport)) filter.sport=sport;
   if(horizon){
     filter.horizon=horizon;
     // Keep the public daily/weekly feeds scoped to the current calendar period.
@@ -383,7 +387,7 @@ publicRouter.get("/prediction-history",optionalAuth,async(req:AuthRequest,res,ne
   const resultQ=typeof req.query.result==='string'?req.query.result:'';
   if(['won','lost','void'].includes(resultQ)) filter.status=resultQ;
   const sport=typeof req.query.sport==='string'?req.query.sport.toLowerCase():'';
-  if(sport==='football') filter.sport={$in:['football',null]}; else if(['nba','nfl','mlb','nhl'].includes(sport)) filter.sport=sport;
+  if(sport==='football') filter.sport={$in:['football',null]}; else if(['nba','nfl','mlb','nhl','tennis','mma'].includes(sport)) filter.sport=sport;
   const statsFilter={status:{$in:["won","lost","void"]}};
   const premium=await hasPremium(req.user?.id);
   const [rows,total,stats]=await Promise.all([

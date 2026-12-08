@@ -109,7 +109,7 @@ seoRouter.get('/seo/sitemap.xml', async (_req, res, next) => {
     const since = new Date(Date.now() - 14 * 86400000), until = new Date(Date.now() + 7 * 86400000);
     const ids = await Prediction.distinct('matchId', { systemGenerated: true });
     const matches: any[] = await Match.find({ _id: { $in: ids }, kickoff: { $gte: since, $lte: until } }).sort({ kickoff: -1 }).limit(5000).populate('homeTeamId', 'name').populate('awayTeamId', 'name').select('kickoff updatedAt homeTeamId awayTeamId').lean();
-    const statics = ['/', '/picks', '/preview', '/matches', '/tipsters', '/tipster-rankings', '/history', '/bet-of-the-day', '/sports/nba', '/sports/nfl', '/sports/mlb', '/sports/nhl', '/premium-features', '/faq', '/how-to-use', '/about'];
+    const statics = ['/', '/picks', '/preview', '/matches', '/tipsters', '/tipster-rankings', '/history', '/bet-of-the-day', '/sports/nba', '/sports/nfl', '/sports/mlb', '/sports/nhl', '/sports/tennis', '/sports/mma', '/premium-features', '/faq', '/how-to-use', '/about'];
     const urls = [
       ...statics.map((p) => `<url><loc>${site()}${p}</loc><changefreq>daily</changefreq></url>`),
       ...matches.map((m) => `<url><loc>${site()}/preview/${previewSlug(m)}</loc><lastmod>${new Date(m.updatedAt || m.kickoff).toISOString()}</lastmod><changefreq>hourly</changefreq></url>`)

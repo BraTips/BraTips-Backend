@@ -126,3 +126,46 @@ def test_nhl_config_and_candidates():
     assert {"ml_home", "ml_away", "spread_home", "spread_away", "over", "under"} <= keys
     over = next(c for c in candidates(cfg, proj, odds, "Bruins", "Leafs") if c["key"] == "over")
     assert "Goals" in over["market"] and 0.4 < over["probability"] < 0.7
+
+
+def _tennis_event():
+    return {"id": "t1", "name": "Roland Garros", "date": "2026-05-30T00:00Z", "groupings": [
+        {"grouping": {"slug": "mens-singles"}, "competitions": [{"id": "m1", "date": "2026-05-30T10:00Z", "status": {"type": {"state": "post", "completed": True, "name": "STATUS_FINAL"}},
+            "competitors": [{"id": "11", "order": 1, "winner": True, "athlete": {"displayName": "Carlos Alcaraz"}, "linescores": [{"value": 6}, {"value": 4}, {"value": 7}]},
+                            {"id": "22", "order": 2, "winner": False, "athlete": {"displayName": "Jannik Sinner"}, "linescores": [{"value": 4}, {"value": 6}, {"value": 5}]}]}]},
+        {"grouping": {"slug": "mens-doubles"}, "competitions": [{"id": "d1", "competitors": [{"id": "1", "order": 1}, {"id": "2", "order": 2}]}]}]}
+
+
+def test_tennis_parser_sets_surface_and_skips_doubles():
+    from app.duel import parse_event
+    games = parse_event(_tennis_event(), "tennis", "ATP")
+    assert len(games) == 1
+    g = games[0]
+    assert g["status"] == "finished" and g["surface"] == "clay"
+    assert (g["home"]["score"], g["away"]["score"]) == (2.0, 1.0)
+
+
+def test_mma_parser_winner_flag_and_unknown_shapes():
+    from app.duel import parse_event
+    ev = {"id": "u1", "name": "UFC 999", "competitions": [{"id": "f1", "date": "2026-07-04T02:00Z", "status": {"type": {"state": "post", "completed": True}},
+          "competitors": [{"id": "1", "order": 1, "winner": False, "athlete": {"displayName": "A Fighter"}}, {"id": "2", "order": 2, "winner": True, "athlete": {"displayName": "B Fighter"}}]}]}
+    g = parse_event(ev, "mma", "UFC")[0]
+    assert (g["home"]["score"], g["away"]["score"]) == (0.0, 1.0)
+    assert parse_event({"id": "x"}, "mma", "UFC") == []
+    assert parse_event({"id": "x", "competitions": [{"competitors": [{"id": "1"}]}]}, "mma", "UFC") == []
+
+
+def test_duel_elo_and_candidates():
+    import pandas as pd
+    from datetime import date
+    from app.duel import build_ratings, candidates
+    rows = [[date(2026, 1, i + 1), "tennis:a", "tennis:b", "hard"] for i in range(12)] + [[date(2026, 2, 1), "tennis:b", "tennis:a", "hard"]]
+    r = build_ratings("tennis", pd.DataFrame(rows, columns=["date", "winner", "loser", "surface"]))
+    proj = r.project("tennis:a", "tennis:b", "hard")
+    assert proj["homeWinProb"] > 0.6 and proj["gamesHome"] == 13
+    unknown = r.project("tennis:x", "tennis:y", "hard")
+    assert abs(unknown["homeWinProb"] - 0.5) < 0.01
+    c = candidates("tennis", proj, {}, "A", "B")
+    assert {x["key"] for x in c} == {"ml_home", "ml_away"} and all(x["oddsSource"] == "model-fair" and x["value"] == 0 for x in c)
+    priced = candidates("tennis", proj, {"homeMoneyline": 1.5, "awayMoneyline": 2.6}, "A", "B")
+    assert priced[0]["oddsSource"] == "bookmaker"
