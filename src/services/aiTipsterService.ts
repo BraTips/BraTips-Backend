@@ -20,7 +20,7 @@ import { notifyMany } from './notificationService';
  */
 
 type Persona = {
-  key: string; username: string; name: string; sports: Array<'football' | 'nba' | 'nfl' | 'mlb'>;
+  key: string; username: string; name: string; sports: Array<'football' | 'nba' | 'nfl' | 'mlb' | 'nhl'>;
   bio: string; expertise: string[]; picksPerDay: number; minOdds: number; maxOdds: number;
   marketFilter?: RegExp; rank: 'value' | 'probability' | 'balanced'; premiumFromOdds?: number; style: string;
 };
@@ -43,7 +43,10 @@ export const PERSONAS: Persona[] = [
     style: 'NFL analyst. Few, high-conviction picks on spreads and totals.' },
   { key: 'diamond', username: 'BraAI_Diamond', name: 'BraAI Diamond', sports: ['mlb'], picksPerDay: 3, minOdds: 1.5, maxOdds: 3.0, rank: 'balanced', premiumFromOdds: 2.1,
     bio: 'AI tipster for MLB: moneylines, run lines and totals from Elo and run-scoring projections.', expertise: ['MLB', 'Baseball'],
-    style: 'Baseball analyst. Prefers moneyline underdogs with an edge and well-priced totals.' }
+    style: 'Baseball analyst. Prefers moneyline underdogs with an edge and well-priced totals.' },
+  { key: 'frost', username: 'BraAI_Frost', name: 'BraAI Frost', sports: ['nhl'], picksPerDay: 3, minOdds: 1.5, maxOdds: 3.2, rank: 'balanced', premiumFromOdds: 2.1,
+    bio: 'AI tipster for the NHL: moneylines, puck lines and totals from Elo and goal-scoring projections.', expertise: ['NHL', 'Ice hockey'],
+    style: 'Hockey analyst. Looks for well-priced totals and puck-line value; goals are rare, so it is selective.' }
 ];
 
 export async function ensureAiTipsters() {

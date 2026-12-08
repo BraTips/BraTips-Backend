@@ -6,17 +6,18 @@
  * out (empty arrays / null) and the page simply hides that block.
  */
 
-export type TrackerKind = 'football' | 'basketball' | 'nfl' | 'mlb';
+export type TrackerKind = 'football' | 'basketball' | 'nfl' | 'mlb' | 'nhl';
 
 const PATHS: Record<TrackerKind, (slug?: string) => string> = {
   football: (slug) => `soccer/${slug}`,
   basketball: () => 'basketball/nba',
   nfl: () => 'football/nfl',
-  mlb: () => 'baseball/mlb'
+  mlb: () => 'baseball/mlb',
+  nhl: () => 'hockey/nhl'
 };
 
 export const kindForSport = (sport: string): TrackerKind | null =>
-  sport === 'nba' ? 'basketball' : sport === 'nfl' ? 'nfl' : sport === 'mlb' ? 'mlb' : null;
+  sport === 'nba' ? 'basketball' : sport === 'nfl' ? 'nfl' : sport === 'mlb' ? 'mlb' : sport === 'nhl' ? 'nhl' : null;
 
 export type TrackerEventType = 'goal' | 'own-goal' | 'penalty' | 'missed-penalty' | 'yellow' | 'red' | 'sub' | 'var' | 'period' | 'score' | 'play';
 export interface TrackerEvent {
@@ -93,7 +94,8 @@ function buildStats(summary: any, ids: { home: string; away: string }, kind: Tra
     football: /possession|shots|on target|corner|foul|offside|save|pass|tackle|card/i,
     basketball: /field goal|three|free throw|rebound|assist|turnover|steal|block|points in paint|fast break/i,
     nfl: /first down|total yards|passing|rushing|turnover|penalt|possession|third down|sacks/i,
-    mlb: /hits|errors|runs|home runs|strikeouts|walks|left on base/i
+    mlb: /hits|errors|runs|home runs|strikeouts|walks|left on base/i,
+    nhl: /shots|hits|blocked|takeaway|giveaway|faceoff|power play|penalty|save/i
   };
   const out: TrackerStat[] = [];
   for (const s of h.statistics || []) {
@@ -148,7 +150,7 @@ function collectEvents(summary: any, ids: { home: string; away: string }, kind: 
 
 function buildSituation(summary: any, comp: any, kind: TrackerKind, ids: { home: string; away: string }) {
   const s = summary?.situation || comp?.situation || null;
-  if (!s || kind === 'basketball' || kind === 'football') return null;
+  if (!s || kind === 'basketball' || kind === 'football' || kind === 'nhl') return null;
   if (kind === 'nfl') {
     return {
       down: s.down ?? null, distance: s.distance ?? null, yardLine: s.yardLine ?? null,
@@ -250,7 +252,7 @@ export function normalizeSummary(summary: any, kind: TrackerKind): Tracker | nul
   const hl: any[] = hc.linescores || [], al: any[] = ac.linescores || [];
   const n = Math.max(hl.length, al.length);
   const periodLabel = (i: number) => kind === 'football' ? (i === 0 ? '1st half' : i === 1 ? '2nd half' : `ET${i - 1}`)
-    : kind === 'mlb' ? String(i + 1) : i < 4 ? `Q${i + 1}` : `OT${i - 3}`;
+    : kind === 'mlb' ? String(i + 1) : kind === 'nhl' ? (i < 3 ? `P${i + 1}` : i === 3 ? 'OT' : 'SO') : i < 4 ? `Q${i + 1}` : `OT${i - 3}`;
   const periods = Array.from({ length: n }, (_, i) => ({ label: periodLabel(i), home: str(hl[i]?.displayValue ?? hl[i]?.value ?? ''), away: str(al[i]?.displayValue ?? al[i]?.value ?? '') }));
 
   let progress = 0; const minute = kind === 'football' ? parseMinute(clock) : null;
@@ -259,6 +261,7 @@ export function normalizeSummary(summary: any, kind: TrackerKind): Tracker | nul
     if (kind === 'football') progress = Math.min(1, (minute ?? (period >= 2 ? 46 : 1)) / 90);
     else if (kind === 'basketball') progress = Math.min(1, ((period - 1) * 720 + (720 - clockSeconds(clock))) / 2880);
     else if (kind === 'nfl') progress = Math.min(1, ((period - 1) * 900 + (900 - clockSeconds(clock))) / 3600);
+    else if (kind === 'nhl') progress = Math.min(1, period >= 4 ? 1 : ((period - 1) * 1200 + (1200 - clockSeconds(clock))) / 3600);
     else progress = Math.min(1, Math.max(period - 1, 0) / 9);
   }
 

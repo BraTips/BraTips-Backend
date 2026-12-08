@@ -10,13 +10,13 @@ import { settlePrediction } from './resultService';
 import type { Candidate } from './predictionEngine';
 
 /**
- * NBA / NFL / MLB predictions.
+ * NBA / NFL / MLB / NHL predictions.
  * The Python sports engine (sports-engine/) builds ratings from nba_api, nflverse (nfl_data_py) and
- * MLB StatsAPI/pybaseball, reads the ESPN schedule and odds, and returns priced candidates.
+ * MLB StatsAPI/pybaseball (NHL uses ESPN history), reads the ESPN schedule and odds, and returns priced candidates.
  * The AI then makes the final decision, exactly like football.
  */
 
-export const SPORTS: SportKey[] = ['nba', 'nfl', 'mlb'];
+export const SPORTS: SportKey[] = ['nba', 'nfl', 'mlb', 'nhl'];
 export function enabledSports(): SportKey[] {
   return env.SPORTS_ENABLED.split(',').map((s) => s.trim().toLowerCase()).filter((s): s is SportKey => (SPORTS as string[]).includes(s));
 }

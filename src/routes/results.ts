@@ -32,7 +32,7 @@ resultsRouter.get('/results/summary', async (req, res, next) => {
     const months = Math.min(Math.max(Number(req.query.months) || 6, 1), 24);
     const since = new Date(); since.setUTCMonth(since.getUTCMonth() - months); since.setUTCDate(1); since.setUTCHours(0, 0, 0, 0);
     const filter: any = { systemGenerated: true, status: { $in: ['won', 'lost', 'void'] }, $or: [{ resultAt: { $gte: since } }, { resultAt: { $exists: false }, updatedAt: { $gte: since } }] };
-    if (typeof req.query.sport === 'string' && ['football', 'nba', 'nfl', 'mlb'].includes(req.query.sport)) {
+    if (typeof req.query.sport === 'string' && ['football', 'nba', 'nfl', 'mlb', 'nhl'].includes(req.query.sport)) {
       filter.$and = [req.query.sport === 'football' ? { $or: [{ sport: 'football' }, { sport: { $exists: false } }] } : { sport: req.query.sport }];
     }
     const rows = await Prediction.find(filter).select('prediction odds status profit league sport resultAt updatedAt publishedAt createdAt fixture isPremium matchId')

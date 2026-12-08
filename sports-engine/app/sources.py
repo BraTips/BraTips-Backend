@@ -36,6 +36,8 @@ def season_for(sport: str, d: date) -> int:
         return d.year if d.month >= 10 else d.year - 1
     if sport == "nfl":
         return d.year if d.month >= 8 else d.year - 1
+    if sport == "nhl":
+        return d.year if d.month >= 9 else d.year - 1
     return d.year
 
 
@@ -235,6 +237,8 @@ def load_history(sport: str, today: date | None = None) -> tuple[pd.DataFrame, s
     cur = season_for(sport, today)
     seasons = [cur - 2, cur - 1, cur]
     loaders = {"nba": (nba_history, "nba_api"), "nfl": (nfl_history, "nfl_data_py/nflverse"), "mlb": (mlb_history, "MLB StatsAPI/pybaseball")}
+    if sport not in loaders:  # NHL: no stable free library, ESPN results are the history source
+        return espn_history(sport, today - timedelta(days=420), today - timedelta(days=1)), "espn"
     fn, name = loaders[sport]
     try:
         df = fn(seasons)

@@ -10,7 +10,7 @@ import { enabledSports, engineHealth, generateSportPredictions, settleSport, SPO
 import { PERSONAS, runAiTipsters, ensureAiTipsters } from '../services/aiTipsterService';
 import { fetchTracker, fallbackTracker, kindForSport, parseExternal } from '../services/liveTrackerService';
 
-const sportParam = z.enum(['nba', 'nfl', 'mlb']);
+const sportParam = z.enum(['nba', 'nfl', 'mlb', 'nhl']);
 const LOCKED = { prediction: null, odds: null, confidence: null, analysis: null, modelScore: null, expectedValue: null, aiProbability: null, keyFactors: null, selectionMeta: null, locked: true, lockReason: 'Premium subscription required' };
 
 export const sportsPublicRouter = Router();
@@ -33,7 +33,7 @@ sportsPublicRouter.get('/sports/:sport/games', optionalAuth, async (req: AuthReq
   } catch (e) { next(e); }
 });
 
-/** Live and just-finished games across NBA / NFL / MLB for the "live now" strip on the Matches page. */
+/** Live and just-finished games across NBA / NFL / MLB / NHL for the "live now" strip on the Matches page. */
 sportsPublicRouter.get('/sports/live/now', async (_req, res, next) => {
   try {
     const since = new Date(Date.now() - 3 * 3600_000), until = new Date(Date.now() + 1 * 3600_000);

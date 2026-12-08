@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { SportGame } from '../models/SportGame';
 import { Match } from '../models/Match';
 import { Prediction } from '../models/Prediction';
 
@@ -74,9 +75,12 @@ export async function findHighlight(home: string, away: string, kickoff: Date): 
 }
 
 export async function setManualHighlight(matchId: string, url: string | null) {
-  if (!url) { await Match.updateOne({ _id: matchId }, { $unset: { highlight: 1 }, $set: { highlightTries: 0 } }); return null; }
+  const isFootball = Boolean(await Match.exists({ _id: matchId }));
+  const Model: any = isFootball ? Match : SportGame;
+  if (!isFootball && !(await SportGame.exists({ _id: matchId }))) throw Object.assign(new Error('Match not found.'), { statusCode: 404 });
+  if (!url) { await Model.updateOne({ _id: matchId }, { $unset: { highlight: 1 }, $set: { highlightTries: 0 } }); return null; }
   const c = manualClip(url);
-  await Match.updateOne({ _id: matchId }, { $set: { highlight: { ...c, manual: true, fetchedAt: new Date() } } });
+  await Model.updateOne({ _id: matchId }, { $set: { highlight: { ...c, manual: true, fetchedAt: new Date() } } });
   return c;
 }
 
@@ -100,3 +104,22 @@ export async function runHighlightFinder(limit = 3) {
   }
   return { found, tried };
 }
+
+/** Same search for NHL / NBA / NFL / MLB games. The allowlisted channels decide what can be shown. */
+export async function runSportHighlightFinder(limit = 3) {
+  if (!(env.YOUTUBE_API_KEY && channels().length)) return { skipped: true, found: 0 };
+  const now = Date.now();
+  const rows: any[] = await SportGame.find({ status: 'finished', kickoff: { $gte: new Date(now - 3 * 86400000), $lte: new Date(now - 150 * 60000) }, highlight: { $exists: false }, highlightTries: { $lt: 6 }, $or: [{ highlightTriedAt: { $exists: false } }, { highlightTriedAt: { $lt: new Date(now - 45 * 60000) } }] })
+    .sort({ kickoff: -1 }).limit(40).lean();
+  let found = 0, tried = 0;
+  for (const g of rows.slice(0, limit)) {
+    tried++;
+    try {
+      const clip = await searchYouTube(g.home?.name || '', g.away?.name || '', g.kickoff);
+      await SportGame.updateOne({ _id: g._id, highlight: { $exists: false } }, { $inc: { highlightTries: 1 }, $set: { highlightTriedAt: new Date(), ...(clip ? { highlight: { ...clip, fetchedAt: new Date() } } : {}) } });
+      if (clip) found++;
+    } catch (e: any) { console.warn('sport highlight search failed', e?.message || e); await SportGame.updateOne({ _id: g._id }, { $set: { highlightTriedAt: new Date() } }); }
+  }
+  return { found, tried };
+}
+
