@@ -56,7 +56,20 @@ export function blendScores(a: SimScore[], b: SimScore[], weight: number): SimSc
   return out;
 }
 
+// The engine is CPU-bound and small hosts have under one core, so run one request at a time;
+// timeouts only start once a request actually reaches the engine (waiting in the queue does not count).
+let tail: Promise<unknown> = Promise.resolve();
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = tail.then(fn, fn);
+  tail = run.catch(() => undefined);
+  return run;
+}
+
 async function post(path: string, body: unknown, timeoutMs: number) {
+  return serial(() => postNow(path, body, timeoutMs));
+}
+
+async function postNow(path: string, body: unknown, timeoutMs: number) {
   const r = await fetch(`${engineBaseUrl()}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(env.SPORTS_ENGINE_TOKEN ? { 'x-engine-token': env.SPORTS_ENGINE_TOKEN } : {}) },
@@ -82,7 +95,7 @@ export function summarize(raw: any): SimSummary {
 
 /** Full engine response for one fixture (used by the admin preview). */
 export async function simulateRaw(home: SimTeamInput, away: SimTeamInput, opts: { seed: number; homeShare?: number; leagueGoals?: number; sims?: number }) {
-  return post('/v1/football/simulate', { home, away, n: opts.sims ?? env.FOOTBALL_SIM_RUNS, seed: opts.seed, homeShare: opts.homeShare, leagueGoals: opts.leagueGoals }, 60000);
+  return post('/v1/football/simulate', { home, away, n: opts.sims ?? env.FOOTBALL_SIM_RUNS, seed: opts.seed, homeShare: opts.homeShare, leagueGoals: opts.leagueGoals }, 120000);
 }
 
 /** Cached simulation summary for a match; returns null (never throws) when the engine is unavailable. */
