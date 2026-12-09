@@ -13,10 +13,18 @@ type Sub = { endpoint: string; keys: { p256dh: string; auth: string } };
 export type Sender = (sub: Sub, body: string) => Promise<unknown>;
 
 export const pushEnabled = () => Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+/** web-push insists on a mailto: or https: URL. A bare value like "bratipster" or an email gets repaired instead of crashing. */
+export function vapidSubject(raw?: string) {
+  const v = String(raw || '').trim();
+  if (/^(mailto:|https?:\/\/)/i.test(v)) return v;
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return `mailto:${v}`;
+  if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(v)) return `https://${v}`;
+  return 'mailto:support@bratipsters.com';
+}
 let configured = false;
 function configure() {
   if (!pushEnabled()) return false;
-  if (!configured) { webpush.setVapidDetails(env.VAPID_SUBJECT, env.VAPID_PUBLIC_KEY!, env.VAPID_PRIVATE_KEY!); configured = true; }
+  if (!configured) { webpush.setVapidDetails(vapidSubject(env.VAPID_SUBJECT), env.VAPID_PUBLIC_KEY!, env.VAPID_PRIVATE_KEY!); configured = true; }
   return true;
 }
 let sender: Sender = (sub, body) => webpush.sendNotification(sub as any, body, { TTL: 3600, urgency: 'high' });
@@ -37,7 +45,8 @@ export async function removeSubscription(userId: string, endpoint: string) { awa
 /** Members who want this category (missing preference = on) and are active. */
 export async function eligibleUserIds(ids: any[], pref: PushPref) {
   if (!ids.length) return [];
-  const q: any = { _id: { $in: ids }, status: 'active' };
+  // Admins read their housekeeping alerts (new tipster applications, reports) inside the Admin app, never as browser pushes on the public site.
+  const q: any = { _id: { $in: ids }, status: 'active', role: { $ne: 'admin' } };
   if (pref !== 'system') q[`alertPrefs.${pref}`] = { $ne: false };
   return (await User.find(q).select('_id').lean()).map((u) => u._id);
 }
