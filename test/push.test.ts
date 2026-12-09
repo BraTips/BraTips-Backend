@@ -32,3 +32,10 @@ test('pick policy: hockey publishes few, strong moneyline picks only', async () 
   assert.deepEqual(kept.map((k) => k.pick), [5, 4, 3]);
   assert.equal(capPicks('nhl', [{ gameId: 'a', day: 'd', score: 1, pick: 1 }, { gameId: 'a', day: 'd', score: 2, pick: 2 }]).length, 1);
 });
+
+test('tipster sport picks settle through the same selection logic as system picks', async () => {
+  const { evaluateSportSelection } = await import('../src/services/multiSportService');
+  assert.equal(evaluateSportSelection({ type: 'spread', side: 'home', line: -4.5 }, 110, 104), 'won');
+  assert.equal(evaluateSportSelection({ type: 'total', side: 'under', line: 5.5 }, 3, 2), 'won');
+  assert.equal(evaluateSportSelection({ type: 'ml', side: 'away' }, 3, 2), 'lost');
+});

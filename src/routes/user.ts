@@ -1,4 +1,5 @@
-import {Router} from 'express'; import {z} from 'zod'; import {requireAuth,requireRole,type AuthRequest} from '../middleware/auth'; import {Prediction} from '../models/Prediction'; import {Match} from '../models/Match'; import {TipsterProfile} from '../models/TipsterProfile'; import {UserPick} from '../models/UserPick'; import {Notification,audienceQuery} from '../models/Notification'; import {TipsterFollow} from '../models/TipsterFollow'; import { getTipsterWallet, requestWithdrawal } from '../services/rewardService';
+import {Router} from 'express'; import {z} from 'zod'; import {requireAuth,requireRole,type AuthRequest} from '../middleware/auth'; import {Prediction} from '../models/Prediction'; import {Match} from '../models/Match'; import {TipsterProfile} from '../models/TipsterProfile'; import {UserPick} from '../models/UserPick'; import {Notification,audienceQuery} from '../models/Notification';
+import {SportGame} from '../models/SportGame'; import {TipsterFollow} from '../models/TipsterFollow'; import { getTipsterWallet, requestWithdrawal } from '../services/rewardService';
 import { Subscription } from '../models/Subscription';
 import { Report } from '../models/Report';
 import { User } from '../models/User';
@@ -22,6 +23,35 @@ userRouter.post('/follows/:tipsterId',async(req:AuthRequest,res,next)=>{try{if(S
 userRouter.delete('/follows/:tipsterId',async(req:AuthRequest,res,next)=>{try{await TipsterFollow.findOneAndDelete({userId:req.user!.id,tipsterId:req.params.tipsterId});res.json({ok:true})}catch(e){next(e)}});
 userRouter.get('/tipster',async(req:AuthRequest,res,next)=>{try{if(req.user!.role!=='tipster')return res.status(403).json({message:'Tipster account required'});const profile=await TipsterProfile.findOne({userId:req.user!.id});const predictions=await Prediction.find({tipsterId:req.user!.id}).sort({createdAt:-1}).limit(100);res.json({data:{profile,predictions}})}catch(e){next(e)}});
 userRouter.patch('/tipster/profile',requireRole('tipster'),async(req:AuthRequest,res,next)=>{try{const b=z.object({username:z.string().trim().min(2).max(60).regex(/^[A-Za-z0-9_ .-]+$/),bio:z.string().max(600).optional(),country:z.string().trim().max(80).optional(),expertise:z.array(z.string().trim().min(1).max(60)).max(12).optional(),profilePhoto:z.string().trim().max(500).optional(),socialLinks:z.array(z.string().trim().max(500)).max(10).optional()}).parse(req.body);const profile=await TipsterProfile.findOne({userId:req.user!.id,active:true});if(!profile)return res.status(404).json({message:'Active tipster profile not found'});Object.assign(profile,{username:b.username,bio:b.bio??'',country:b.country??'',expertise:b.expertise??[],profilePhoto:b.profilePhoto??'',socialLinks:b.socialLinks??[]});await profile.save();res.json({data:profile,message:'Profile updated successfully.'})}catch(e:any){if(e?.code===11000)return res.status(409).json({message:'That username is already in use.'});next(e)}});
+/** Upcoming games in the other sports, with the betting lines and model context a tipster needs to analyse them. */
+userRouter.get('/tipster/games',requireRole('tipster'),async(req:AuthRequest,res,next)=>{try{
+  const sport=z.enum(['nba','nfl','mlb','nhl','tennis','mma']).parse(req.query.sport);
+  const days=Math.min(Math.max(Number(req.query.days)||7,1),14);
+  const games:any[]=await SportGame.find({sport,status:'scheduled',kickoff:{$gt:new Date(),$lt:new Date(Date.now()+days*86400000)}}).sort({kickoff:1}).limit(150).lean();
+  res.json({data:games.map((g)=>{const o:any=g.odds||{},pr:any=g.projection||{};return {_id:g._id,sport:g.sport,league:g.league,kickoff:g.kickoff,venue:g.venue,home:g.home,away:g.away,
+    lines:{homeMoneyline:o.homeMoneyline,awayMoneyline:o.awayMoneyline,spreadHome:o.spreadHome,spreadHomePrice:o.spreadHomePrice,spreadAwayPrice:o.spreadAwayPrice,total:o.total,overPrice:o.overPrice,underPrice:o.underPrice},
+    context:{homeWinProb:pr.homeWinProb,projHome:pr.projHome,projAway:pr.projAway,projTotal:pr.projTotal,eloHome:pr.eloHome,eloAway:pr.eloAway,formHome:pr.formHome,formAway:pr.formAway,surface:pr.surface}}})});
+}catch(e){next(e)}});
+const sportUnit:Record<string,string>={nba:'Points',nfl:'Points',mlb:'Runs',nhl:'Goals',tennis:'Games',mma:'Rounds'};
+/** A tipster pick on an NBA/NFL/MLB/NHL/tennis/UFC game. The selection is structured so it can be settled automatically. */
+userRouter.post('/tipster/game-predictions',requireRole('tipster'),async(req:AuthRequest,res,next)=>{try{
+  const b=z.object({gameId:z.string().regex(/^[a-f\d]{24}$/i),selection:z.object({type:z.enum(['ml','spread','total']),side:z.enum(['home','away','over','under']),line:z.coerce.number().min(-60).max(400).optional()}),
+    odds:z.coerce.number().min(1.01).max(100),confidence:z.coerce.number().min(0).max(100).optional(),analysis:z.string().max(3000).optional()}).parse(req.body);
+  const sel=b.selection;
+  if(sel.type==='ml'&&!['home','away'].includes(sel.side))return res.status(400).json({message:'A moneyline pick needs a home or away side.'});
+  if(sel.type==='spread'&&(!['home','away'].includes(sel.side)||sel.line==null))return res.status(400).json({message:'A spread pick needs a side and a line.'});
+  if(sel.type==='total'&&(!['over','under'].includes(sel.side)||sel.line==null||sel.line<=0))return res.status(400).json({message:'A total pick needs over or under and a line.'});
+  const game:any=await SportGame.findOne({_id:b.gameId,status:'scheduled',kickoff:{$gt:new Date()}});
+  if(!game)return res.status(400).json({message:'You can only submit a pick for an upcoming game. This one has already started or finished.'});
+  if((game.sport==='tennis'||game.sport==='mma')&&sel.type!=='ml')return res.status(400).json({message:'Tennis and UFC picks are match winner only.'});
+  const team=(side:'home'|'away')=>game[side]?.name||(side==='home'?'Home':'Away');
+  const unit=sportUnit[game.sport]||'Points';
+  const text=sel.type==='ml'?(game.sport==='tennis'||game.sport==='mma'?`${team(sel.side as any)} to win`:`${team(sel.side as any)} Moneyline`):sel.type==='spread'?`${team(sel.side as any)} ${Number(sel.line)>0?'+':''}${sel.line}`:`${sel.side==='over'?'Over':'Under'} ${sel.line} ${unit}`;
+  const autoPremium=Number(b.odds)>=2&&Number(b.confidence||0)>=60;
+  const p=await Prediction.create({sport:game.sport,gameId:game._id,fixture:`${team('away')} @ ${team('home')}`,league:game.league,prediction:text,odds:b.odds,confidence:b.confidence,analysis:b.analysis,
+    selectionMeta:{type:sel.type,side:sel.side,line:sel.line},tipsterId:req.user!.id,isPremium:autoPremium,status:'pending',source:'tipster'});
+  res.status(201).json({data:p,message:autoPremium?'Prediction submitted as a Premium candidate for admin review.':'Prediction submitted for admin review.'});
+}catch(e){next(e)}});
 userRouter.post('/tipster/predictions',requireRole('tipster'),async(req:AuthRequest,res,next)=>{try{const b=z.object({matchId:z.string().regex(/^[a-f\d]{24}$/i),prediction:z.string().min(2).max(200),odds:z.coerce.number().min(1),confidence:z.coerce.number().min(0).max(100).optional(),analysis:z.string().max(3000).optional()}).parse(req.body);const match=await Match.findOne({_id:b.matchId,status:'scheduled',kickoff:{$gt:new Date()}}).populate('homeTeamId','name shortName').populate('awayTeamId','name shortName').populate('leagueId','name');if(!match)return res.status(400).json({message:'You can only submit a prediction for an upcoming scheduled match. This fixture has already started or finished.'});const fixture=`${(match.homeTeamId as any)?.name||'Home'} vs ${(match.awayTeamId as any)?.name||'Away'}`;const league=(match.leagueId as any)?.name;const autoPremium=Number(b.odds)>=2 && Number(b.confidence||0)>=60; const p=await Prediction.create({matchId:match._id,fixture,league,prediction:b.prediction,odds:b.odds,confidence:b.confidence,analysis:b.analysis,tipsterId:req.user!.id,isPremium:autoPremium,status:'pending',source:'tipster'});res.status(201).json({data:p,message:autoPremium?'Prediction submitted as a Premium candidate for admin review.':'Prediction submitted for admin review.'})}catch(e){next(e)}});
 
 
