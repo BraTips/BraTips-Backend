@@ -2,7 +2,7 @@ import { Notification, type INotification, type NotificationType } from '../mode
 import { Types } from 'mongoose';
 import { sendPush, type PushPref } from './pushService';
 
-type Input = Pick<INotification, 'type' | 'title' | 'message' | 'link'>;
+type Input = Pick<INotification, 'type' | 'title' | 'message' | 'link'> & { audience?: 'member' | 'admin' };
 // Which alert category switches a notification type on or off. null = never pushed (admin housekeeping).
 const PREF_BY_TYPE: Record<NotificationType, PushPref | null> = { prediction: 'picks', result: 'results', tipster: 'tipsters', follow: 'tipsters', reward: 'results', system: 'system', sync: null };
 
@@ -10,7 +10,7 @@ const PREF_BY_TYPE: Record<NotificationType, PushPref | null> = { prediction: 'p
 export async function dispatch(userIds: (Types.ObjectId | string)[], input: Input, pref?: PushPref | null) {
   if (!userIds.length) return;
   await Notification.insertMany(userIds.map((userId) => ({ ...input, userId })));
-  const p = pref === undefined ? PREF_BY_TYPE[input.type] : pref;
+  const p = input.audience === 'admin' ? null : pref === undefined ? PREF_BY_TYPE[input.type] : pref;
   if (p) void sendPush(userIds, { title: input.title, body: input.message, url: input.link || '/' }, p).catch((e) => console.warn('push failed', e?.message || e));
 }
 export async function notify(userId: Types.ObjectId | string, input: Input) {
