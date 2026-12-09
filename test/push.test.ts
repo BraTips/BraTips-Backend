@@ -16,3 +16,19 @@ test('notification audience: public site hides admin housekeeping, Admin app sho
   assert.deepEqual(Object.keys(audienceQuery('admin', 'admin')), ['$or']);
   assert.deepEqual(Object.keys(audienceQuery('admin', 'user')), ['$nor']); // scope=admin is ignored for non-admins
 });
+
+test('pick policy: hockey publishes few, strong moneyline picks only', async () => {
+  const { shrinkCandidate, passesPolicy, capPicks } = await import('../src/services/pickPolicy');
+  const base = { probability: 0.7, odds: 1.5, oddsSource: 'model-fair', value: 0, confidence: 85 };
+  const s = shrinkCandidate('nhl', base);
+  assert.ok(Math.abs(s.probability - 0.65) < 1e-9);
+  assert.equal(passesPolicy('nhl', { probability: 0.6, modelAgreement: 0.8, meta: { type: 'total' } }), false);
+  assert.equal(passesPolicy('nhl', { probability: 0.55, modelAgreement: 0.8, meta: { type: 'ml' } }), false);
+  assert.equal(passesPolicy('nhl', { probability: 0.6, modelAgreement: 0.8, meta: { type: 'ml' } }), true);
+  assert.equal(shrinkCandidate('nba', base).probability, 0.7);
+  const pend = Array.from({ length: 6 }, (_, i) => ({ gameId: `g${i}`, day: '2026-12-09', score: 60 + i, pick: i }));
+  const kept = capPicks('nhl', pend);
+  assert.equal(kept.length, 3);
+  assert.deepEqual(kept.map((k) => k.pick), [5, 4, 3]);
+  assert.equal(capPicks('nhl', [{ gameId: 'a', day: 'd', score: 1, pick: 1 }, { gameId: 'a', day: 'd', score: 2, pick: 2 }]).length, 1);
+});

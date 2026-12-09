@@ -46,7 +46,7 @@ export async function getMarketingSettings() {
   return (await MarketingSettings.findOne({ key: 'global' })) || (await MarketingSettings.create({ key: 'global' }));
 }
 
-export type PostKind = 'morning' | 'results' | 'streak' | 'digest' | 'reminder' | 'test';
+export type PostKind = 'morning' | 'results' | 'bet' | 'streak' | 'digest' | 'reminder' | 'test';
 export interface IMarketingPost extends Document {
   key: string; kind: PostKind; channel: 'telegram' | 'email' | 'in-app';
   status: 'sent' | 'failed' | 'skipped'; text?: string; error?: string; recipients?: number; createdAt: Date;

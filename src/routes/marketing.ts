@@ -49,13 +49,13 @@ marketingAdminRouter.get('/status', async (_req, res, next) => {
 });
 
 marketingAdminRouter.get('/preview/:kind', async (req, res, next) => {
-  try { const kind = z.enum(['morning', 'results']).parse(req.params.kind); res.json({ data: await previewPost(kind) }); } catch (e) { next(e); }
+  try { const kind = z.enum(['morning', 'results', 'bet']).parse(req.params.kind); res.json({ data: await previewPost(kind) }); } catch (e) { next(e); }
 });
 
 marketingAdminRouter.post('/send/:kind', async (req, res, next) => {
   try {
-    const kind = z.enum(['morning', 'results', 'streaks', 'digest', 'reminders']).parse(req.params.kind);
-    if (kind === 'morning' || kind === 'results') return res.json({ data: await postToTelegram(kind, true) });
+    const kind = z.enum(['morning', 'results', 'bet', 'streaks', 'digest', 'reminders']).parse(req.params.kind);
+    if (kind === 'morning' || kind === 'results' || kind === 'bet') return res.json({ data: await postToTelegram(kind, true) });
     if (kind === 'streaks') return res.json({ data: { sent: await postStreaks() } });
     if (kind === 'digest') return res.json({ data: await sendDigests() });
     return res.json({ data: await sendExpiryReminders() });
