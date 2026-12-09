@@ -46,7 +46,7 @@ export async function runAutoPause() {
   if (paused.length) {
     await settings.save();
     const admins = await User.find({ role: 'admin', status: 'active' }).select('_id').lean();
-    await notifyMany(admins.map((a) => a._id), { type: 'system', title: 'Markets paused automatically', message: `Losing markets paused: ${paused.join(', ')}. Review them in AI control.`, link: '/ai-performance' });
+    await notifyMany(admins.map((a) => a._id), { type: 'system', audience: 'admin', title: 'Markets paused automatically', message: `Losing markets paused: ${paused.join(', ')}. Review them in AI control.`, link: '/ai-performance' });
   }
   return { paused };
 }
