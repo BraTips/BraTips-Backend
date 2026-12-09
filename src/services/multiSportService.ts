@@ -8,6 +8,7 @@ import { callJsonSchema, mapPool, openAIConfigured } from './openaiClient';
 import { applyAiSelection, SELECTION_SCHEMA, type AiSelectionOutput } from './aiPredictionService';
 import { settlePrediction } from './resultService';
 import type { Candidate } from './predictionEngine';
+import { capPicks, passesPolicy, shrinkCandidate, type Pending } from './pickPolicy';
 
 /**
  * NBA / NFL / MLB / NHL predictions.
@@ -128,27 +129,30 @@ export async function generateSportPredictions(sport: SportKey, horizon: 'daily'
   const settings = await getAiSettings();
   let created = 0, aiGames = 0, skipped = 0, fallback = 0;
   let aiBudget = settings.maxMatchesPerRun;
+  const pending: Array<Pending & { pick: () => Promise<unknown> }> = [];
   await mapPool(slate.games || [], settings.enabled ? settings.concurrency : 1, async (raw: any) => {
     const game: any = await upsertGame(raw);
     if (raw.status !== 'scheduled' || !raw.candidates?.length || new Date(raw.kickoff) <= new Date()) return;
     if (await Prediction.exists({ gameId: game._id, systemGenerated: true, horizon })) return;
-    const cands = (raw.candidates as EngineCandidate[]).map((c) => toCandidate(game, c)).filter((c) => !isPaused(settings.pausedMarkets, c.market, game.league));
+    const cands = (raw.candidates as EngineCandidate[]).map((c) => shrinkCandidate(sport, toCandidate(game, c))).filter((c) => passesPolicy(sport, c)).filter((c) => !isPaused(settings.pausedMarkets, c.market, game.league));
     if (!cands.length) { skipped++; return; }
     const metaByMarket = new Map(cands.map((c) => [c.market, c.meta]));
     const useAi = aiBudget > 0; if (useAi) aiBudget--;
     const ai = useAi ? await aiSelectForGame(game, raw, cands, horizon) : null;
     if (ai?.skipped && settings.respectSkips) { skipped++; return; }
     const aiControlled = Boolean(ai?.selections.length);
-    const picks = aiControlled ? ai!.selections : fallbackSelection(cands);
+    const picks = (aiControlled ? ai!.selections : fallbackSelection(cands)).map((c) => shrinkCandidate(sport, c)).filter((c) => passesPolicy(sport, c));
+    if (!picks.length) { skipped++; return; }
     if (aiControlled) aiGames++; else fallback++;
     for (const c of picks) {
-      await Prediction.create({ sport, gameId: game._id, fixture: `${game.away.name} @ ${game.home.name}`, league: game.league, prediction: c.market, odds: c.odds, oddsSource: c.oddsSource,
+      pending.push({ gameId: String(game._id), day: iso(new Date(raw.kickoff)), score: c.probability * 100 + c.confidence / 10, pick: () => Prediction.create({ sport, gameId: game._id, fixture: `${game.away.name} @ ${game.home.name}`, league: game.league, prediction: c.market, odds: c.odds, oddsSource: c.oddsSource,
         isPremium: c.premium, confidence: round(c.confidence, 1), analysis: c.analysis, status: 'published', publishedAt: new Date(), systemGenerated: true, source: 'sports-engine',
         modelVersion: aiControlled ? `ai-${sport}-elo-v1` : `${sport}-elo-v1`, modelScore: round(c.probability * 100, 2), expectedValue: round(c.value, 4), modelAgreement: round(c.modelAgreement, 4), horizon,
-        selectionMeta: metaByMarket.get(c.market), aiControlled, aiModel: aiControlled ? ai!.model : undefined, aiProbability: c.aiProbability, keyFactors: c.keyFactors?.length ? c.keyFactors : undefined });
-      created++;
+        selectionMeta: metaByMarket.get(c.market), aiControlled, aiModel: aiControlled ? ai!.model : undefined, aiProbability: c.aiProbability, keyFactors: c.keyFactors?.length ? c.keyFactors : undefined }) });
     }
   });
+  // Only the strongest reads per day are published (see pickPolicy.ts).
+  for (const p of capPicks(sport, pending)) { await (p.pick as () => Promise<unknown>)(); created++; }
   return { sport, horizon, games: (slate.games || []).length, created, aiGames, skipped, fallback, ratingsSource: slate.ratingsSource, historyGames: slate.historyGames };
 }
 

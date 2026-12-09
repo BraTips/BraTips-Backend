@@ -17,6 +17,22 @@ export const sportsPublicRouter = Router();
 
 sportsPublicRouter.get('/sports', (_req, res) => res.json({ data: enabledSports().map((s) => ({ key: s, label: s.toUpperCase() })) }));
 
+/** Honest track record per sport: wins, losses and whether higher model confidence really wins more often. */
+sportsPublicRouter.get('/sports/record', async (_req, res, next) => {
+  try {
+    const rows: any[] = await Prediction.find({ sport: { $in: SPORTS }, systemGenerated: true, status: { $in: ['won', 'lost'] } }).select('sport status modelScore resultAt publishedAt').lean();
+    const cutoff = Date.now() - 30 * 86400000;
+    const out = SPORTS.map((sport) => {
+      const r = rows.filter((x) => x.sport === sport);
+      const tally = (list: any[]) => { const won = list.filter((x) => x.status === 'won').length; return { picks: list.length, won, lost: list.length - won, winRate: list.length ? Math.round((won / list.length) * 1000) / 10 : null }; };
+      const recent = r.filter((x) => new Date(x.resultAt || x.publishedAt).getTime() >= cutoff);
+      const buckets = [[0, 55], [55, 60], [60, 65], [65, 101]].map(([lo, hi]) => ({ range: hi > 100 ? `${lo}%+` : `${lo || 50}-${hi}%`, ...tally(r.filter((x) => x.modelScore >= lo && x.modelScore < hi)) })).filter((b) => b.picks > 0);
+      return { sport, all: tally(r), last30: tally(recent), byConfidence: buckets };
+    });
+    res.json({ data: out, note: 'System-generated picks only. Small samples swing a lot; read win rates alongside the pick count.' });
+  } catch (e) { next(e); }
+});
+
 /** Games for a sport with their published system picks (Premium picks locked for non-subscribers). */
 sportsPublicRouter.get('/sports/:sport/games', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
