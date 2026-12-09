@@ -15,10 +15,10 @@ const registerSchema = z.object({ name: z.string().min(2).max(100), email: z.str
 const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 const tipsterApplicationSchema = z.object({
   name: z.string().min(2).max(100), email: z.string().email(), password: z.string().min(8).max(128),
-  username: z.string().min(3).max(40), country: z.string().max(100).optional(), bio: z.string().min(20).max(1000),
+  username: z.string().min(3).max(40), country: z.string().max(100).optional(), bio: z.string().trim().max(1000).refine((v) => v === '' || v.length >= 20, 'Bio needs at least 20 characters, or leave it empty').optional().default(''),
   experience: z.string().max(500).optional(), expertise: z.array(z.string().min(1).max(80)).default([]),
   profilePhoto: z.string().url().optional().or(z.literal("")), socialLinks: z.array(z.string().url()).default([]),
-  samplePrediction: z.object({ fixture: z.string().min(3).max(200), league: z.string().max(120).optional(), prediction: z.string().min(2).max(200), odds: z.coerce.number().min(1), confidence: z.coerce.number().min(0).max(100).optional(), analysis: z.string().min(20).max(3000) })
+  samplePrediction: z.object({ fixture: z.string().min(3).max(200), league: z.string().max(120).optional(), prediction: z.string().min(2).max(200), odds: z.coerce.number().min(1), confidence: z.coerce.number().min(0).max(100).optional(), analysis: z.string().min(20).max(3000) }).optional()
 });
 
 
