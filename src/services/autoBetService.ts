@@ -3,6 +3,7 @@ import { Prediction } from '../models/Prediction';
 import { AutoBet, AutoBetSettings, getAutoBetSettings, type IAutoBetSettings } from '../models/AutoBet';
 import { fetchFixtureOdds, flattenOdds } from './providerService';
 import { sendTelegram } from './marketingService';
+import { runLive, syncRealBets } from './liveBetService';
 
 const round = (v: number, d = 2) => Number(v.toFixed(d));
 const MINUTE = 60000;
@@ -105,7 +106,7 @@ export function buildAlert(b: any, maxOddsDropPct: number) {
 const priceRows = async (externalId?: string) => (externalId ? flattenOdds(await fetchFixtureOdds(String(externalId), 'pre-match')) : []);
 
 export async function settleAutoBets(now = new Date()) {
-  const open: any[] = await AutoBet.find({ status: 'open', kickoff: { $lte: now } }).lean();
+  const open: any[] = await AutoBet.find({ real: { $ne: true }, status: 'open', kickoff: { $lte: now } }).lean();
   let settled = 0;
   for (const b of open) {
     const m: any = await Match.findById(b.matchId).select('status homeScore awayScore').lean();
@@ -120,7 +121,7 @@ export async function settleAutoBets(now = new Date()) {
 
 /** Keeps overwriting the price in the last 15 minutes; the final write is the closing price. */
 async function recordClosingOdds(now: Date) {
-  const soon: any[] = await AutoBet.find({ status: 'open', kickoff: { $gt: now, $lte: new Date(now.getTime() + 15 * MINUTE) } }).lean();
+  const soon: any[] = await AutoBet.find({ real: { $ne: true }, status: 'open', kickoff: { $gt: now, $lte: new Date(now.getTime() + 15 * MINUTE) } }).lean();
   for (const b of soon) {
     try {
       const m: any = await Match.findById(b.matchId).select('externalId').lean();
@@ -138,7 +139,9 @@ export async function runAutoBet(now = new Date()) {
   try {
     // Open bets are always settled, even after switching the mode off.
     await settleAutoBets(now);
-    const cfg: any = await getAutoBetSettings();
+    await syncRealBets(now).catch((e: any) => console.error('[live-bet] could not check real bets:', String(e?.message || e)));
+    const doc: any = await getAutoBetSettings();
+    const cfg: any = doc.toObject(); // plain values: a mongoose document cannot be spread
     if (cfg.mode === 'off') return { placed: 0, skipped: {} as Record<string, number> };
     await recordClosingOdds(now);
 
@@ -146,6 +149,11 @@ export async function runAutoBet(now = new Date()) {
     const skip = (reason: string) => { skipped[reason] = (skipped[reason] || 0) + 1; };
     let placed = 0;
     const matches: any[] = await Match.find({ status: 'scheduled', kickoff: { $gte: new Date(now.getTime() + OPEN_UNTIL), $lte: new Date(now.getTime() + OPEN_FROM) } }).sort({ kickoff: 1 }).lean();
+    if (cfg.mode === 'live') {
+      const r = await runLive(now, cfg, matches);
+      await AutoBetSettings.updateOne({ key: 'global' }, { $set: { lastRun: { at: now, ...r } } });
+      return r;
+    }
     for (const match of matches) {
       if (await AutoBet.exists({ matchId: match._id })) continue;
       const picks: any[] = await Prediction.find({ matchId: match._id, status: 'published', systemGenerated: true, source: 'ensemble' }).lean();
@@ -160,7 +168,7 @@ export async function runAutoBet(now = new Date()) {
         if ('skip' in r) skip(r.skip); else if (!best || r.edge > best.edge) best = { p, s, price, ...r };
       }
       if (!best) continue;
-      const history: any[] = await AutoBet.find({}).select('status stake profit settledAt createdAt').lean();
+      const history: any[] = await AutoBet.find({ real: { $ne: true } }).select('status stake profit settledAt createdAt').lean();
       const size = stakeFor(cfg, moneyFrom(history, cfg.startBankroll, now));
       if ('skip' in size) { skip(size.skip); continue; }
 
