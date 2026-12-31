@@ -12,6 +12,7 @@ import { generateDailyPredictions, generateWeeklyPredictions } from './predictio
 import { settleFinishedResults } from './resultService';
 import { runLineupChecks } from './aiPredictionService';
 import { runAutoBet } from './autoBetService';
+import { runLearningTick } from './learningService';
 import { runAllSports, settleSport, enabledSports } from './multiSportService';
 import { runAiTipsters, ensureAiTipsters } from './aiTipsterService';
 import { runMarketingTick } from './marketingService';
@@ -302,6 +303,8 @@ export function startScheduler(){
   const lineupChecks=async()=>{try{await runLineupChecks();}catch(e){console.error('AI lineup check failed',e);}finally{setTimeout(lineupChecks,10*60*1000);}}; setTimeout(lineupChecks,3*60*1000);
   // Practice betting on published football picks (Admin -> auto-bet; off by default, never places real bets).
   const autoBet=async()=>{try{await runAutoBet();}catch(e){console.error('Practice betting failed',e);}finally{setTimeout(autoBet,5*60*1000);}}; setTimeout(autoBet,5*60*1000);
+  // Hidden learning trial: retrains weekly, saves its own probability before kickoff, and never changes a published pick.
+  const learning=async()=>{try{await runLearningTick();}catch(e){console.error('Learning trial failed',e);}finally{setTimeout(learning,15*60*1000);}}; setTimeout(learning,10*60*1000);
   const results=async()=>{try{await settleFinishedResults();}catch(e){console.error('Result settlement failed',e);}finally{setTimeout(results,60*1000);}}; setTimeout(results,45*1000);
 }
 export { runSync };
