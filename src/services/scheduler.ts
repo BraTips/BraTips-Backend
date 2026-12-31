@@ -11,6 +11,7 @@ import { generateBetOfDay, generateAllAccumulators } from './aiBetService';
 import { generateDailyPredictions, generateWeeklyPredictions } from './predictionEngine';
 import { settleFinishedResults } from './resultService';
 import { runLineupChecks } from './aiPredictionService';
+import { runAutoBet } from './autoBetService';
 import { runAllSports, settleSport, enabledSports } from './multiSportService';
 import { runAiTipsters, ensureAiTipsters } from './aiTipsterService';
 import { runMarketingTick } from './marketingService';
@@ -299,6 +300,8 @@ export function startScheduler(){
     try{await runFavoriteAlerts();}catch(e){console.error('Favourite alerts failed',e);}try{await sendWeeklyRecaps();}catch(e){console.error('Weekly recap failed',e);}finally{setTimeout(marketing,10*60*1000);}}; setTimeout(marketing,6*60*1000);
   // AI pre-kickoff review once lineups are confirmed (every 10 minutes).
   const lineupChecks=async()=>{try{await runLineupChecks();}catch(e){console.error('AI lineup check failed',e);}finally{setTimeout(lineupChecks,10*60*1000);}}; setTimeout(lineupChecks,3*60*1000);
+  // Practice betting on published football picks (Admin -> auto-bet; off by default, never places real bets).
+  const autoBet=async()=>{try{await runAutoBet();}catch(e){console.error('Practice betting failed',e);}finally{setTimeout(autoBet,5*60*1000);}}; setTimeout(autoBet,5*60*1000);
   const results=async()=>{try{await settleFinishedResults();}catch(e){console.error('Result settlement failed',e);}finally{setTimeout(results,60*1000);}}; setTimeout(results,45*1000);
 }
 export { runSync };
