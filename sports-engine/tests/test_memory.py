@@ -9,7 +9,7 @@ from app.model import norm_cdf
 
 def test_startup_does_not_load_the_simulator_or_scipy():
     code = "import sys, app.main; app.main.start_warmup_thread(); print([m for m in ('numba','scipy','sklearn') if m in sys.modules])"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env={"PATH": "/usr/bin", "PYTHONPATH": ":".join(p for p in sys.path if p)})
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, env={"PATH": "/usr/bin", "FOOTBALL_SIM_ENABLED": "off", "PYTHONPATH": ":".join(p for p in sys.path if p)})
     assert out.stdout.strip() == "[]"
 
 
@@ -19,7 +19,9 @@ def test_norm_cdf_matches_scipy():
         assert abs(norm_cdf(x) - float(norm.cdf(x))) < 1e-12
 
 
-def test_simulator_routes_answer_503_when_off():
+def test_simulator_routes_answer_503_when_off(monkeypatch):
+    from app import football_routes
+    monkeypatch.setattr(football_routes, "ENABLED", False)
     from fastapi.testclient import TestClient
     from app.main import app
     c = TestClient(app)

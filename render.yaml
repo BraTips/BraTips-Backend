@@ -70,7 +70,8 @@ services:
     # Starter keeps the team ratings in memory; on Free it sleeps and rebuilds them (1-2 min) on each wake.
     plan: starter
     rootDir: sports-engine
-    buildCommand: pip install -r requirements.txt
+    # Second step compiles the football simulator, so the 512 MB server only has to load it.
+    buildCommand: pip install -r requirements.txt && python -m app.build_sim
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     autoDeploy: true

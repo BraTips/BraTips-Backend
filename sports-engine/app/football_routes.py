@@ -8,10 +8,13 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .footsim import READY
 from .footsim.constants import FORMATIONS, ROLE_NAMES
 
-# The simulator needs about 300 MB to compile, so it is off unless FOOTBALL_SIM_ENABLED=on, and its modules load only when used.
-ENABLED = os.getenv("FOOTBALL_SIM_ENABLED", "off").strip().lower() in ("on", "1", "true", "yes")
+# On by itself once the build has compiled it (python -m app.build_sim). FOOTBALL_SIM_ENABLED=on/off overrides that;
+# "on" without the build step compiles at start-up, which needs at least 1 GB of memory.
+_setting = os.getenv("FOOTBALL_SIM_ENABLED", "auto").strip().lower()
+ENABLED = READY.exists() if _setting in ("", "auto") else _setting in ("on", "1", "true", "yes")
 
 _warm = {"done": False, "seconds": None}
 _calib_cache: dict = {}
@@ -68,7 +71,7 @@ def make_router(auth) -> APIRouter:
 
     def simulator():
         if not ENABLED:
-            raise HTTPException(status_code=503, detail="The football simulator is off. Set FOOTBALL_SIM_ENABLED=on (needs at least 1 GB of memory).")
+            raise HTTPException(status_code=503, detail="The football simulator is off. Add 'python -m app.build_sim' to the build command and redeploy.")
         from .footsim import simulate as SIM
         return SIM
 
