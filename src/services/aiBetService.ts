@@ -188,6 +188,8 @@ function marketFromOdd(odd: any, match: any) {
   const unsupported = /corner|card|booking|player|shot|assist|offside|throw in|foul|save/.test(text)
     || /half time|half-time|1st half|first half|ht ft|first goal|last goal|\b\d{1,2}-\d{1,2}\s*minutes?\b/.test(text);
   if (unsupported) return null;
+  const anyLine = parseLine(text);
+  if (anyLine && !Number.isInteger(anyLine.line * 2)) return null; // quarter lines split the stake; not supported
 
   if (/correct score|exact score/.test(text)) {
     const score = text.match(/\b(\d+)\s*[-:]\s*(\d+)\b/);

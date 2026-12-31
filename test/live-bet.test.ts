@@ -138,6 +138,7 @@ test('daily limit, Stop during a run, currency change, no API access, missing li
   await check({ matches: ['m1', 'm2'], beforeSpend: (w: any) => { if (w.posts.length === 1) w.cfg.mode = 'off'; } }, 1, 'off');
   await check({ currency: 'EUR' }, 0, 'off');
   await check({ fail: { status: 403, body: { code: 'NO_API_ACCESS', message: 'no' } } }, 0, 'off');
+  await check({ fail: { status: 451, body: { message: 'URL unavailable for legal reasons.' } } }, 0, 'off').then((w) => assert.match(w.cfg.stoppedReason, /country this server is in/));
   await check({ cfg: { liveMaxStake: undefined } }, 0, 'off');
   for (const mode of ['off', 'practice', 'alert']) { mock.restoreAll(); const w = world(t, accept, { cfg: { mode } }); mock.method(Match, 'find', () => ({ sort: () => ({ lean: async () => [] }) })); await w.run(now); assert.equal(w.posts.length, 0); }
 });

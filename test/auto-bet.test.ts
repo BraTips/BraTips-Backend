@@ -18,11 +18,11 @@ test('only markets with real prices are supported', () => {
   for (const x of ['Corners Over 8.5', 'BTTS - Yes', 'BTTS + Home Win', 'Home Over 1.5 Goals', 'Correct Score 1-0', 'Double Chance 1X', 'Draw No Bet - Home', 'Over 2.25 Goals']) assert.equal(parseSelection(x), null, x);
 });
 
-test('prices match market, side and line; placeholder totals are ignored', () => {
+test('prices match market, side and line; missing prices stay missing', () => {
   const rows = flattenOdds({ data: oddsRows('e', [{ provider: { id: 1, name: 'A' }, homeTeamOdds: { moneyLine: '+110' }, awayTeamOdds: { moneyLine: '+200' }, overUnder: 2.5, overOdds: 120 }]) });
   assert.equal(findPrice(parseSelection('Home Win')!, rows)?.odds, 2.1);
   assert.equal(findPrice(parseSelection('Over 2.5 Goals')!, rows)?.odds, 2.2);
-  assert.equal(findPrice(parseSelection('Under 2.5 Goals')!, rows), null, 'missing price became -110');
+  assert.equal(findPrice(parseSelection('Under 2.5 Goals')!, rows), null);
   assert.equal(findPrice(parseSelection('Over 3.5 Goals')!, rows), null);
 });
 
