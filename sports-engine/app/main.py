@@ -5,6 +5,8 @@ stores the picks and settles them. Run: uvicorn app.main:app --port 8000
 """
 from __future__ import annotations
 
+import ctypes
+import gc
 import logging
 from contextlib import asynccontextmanager
 import os
@@ -33,6 +35,16 @@ REFRESH_SECONDS = int(os.getenv("RATINGS_REFRESH_SECONDS", str(6 * 3600)))
 TOKEN = os.getenv("SPORTS_ENGINE_TOKEN", "")
 _cache: dict[str, tuple[float, Ratings]] = {}
 _locks = {s: threading.Lock() for s in [*SPORTS, *DUEL_SPORTS]}
+_build_lock = threading.Lock()  # build one sport at a time, so their memory peaks never add up
+
+
+def release_memory():
+    """Hand freed memory back to the system after a build (Linux keeps it otherwise)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
 
 
 def auth(x_engine_token: str | None = Header(default=None)):
@@ -58,12 +70,15 @@ def ratings_for(sport: str, force: bool = False):
         hit = _cache.get(sport)
         if hit and not force and time.time() - hit[0] < REFRESH_SECONDS:
             return hit[1]
-        if sport in DUEL_SPORTS:
-            history, source = duel.load_history(sport)
-            r = duel.build_ratings(sport, history, source)
-        else:
-            history, source = sources.load_history(sport)
-            r = build_ratings(SPORTS[sport], history, source)
+        with _build_lock:
+            if sport in DUEL_SPORTS:
+                history, source = duel.load_history(sport)
+                r = duel.build_ratings(sport, history, source)
+            else:
+                history, source = sources.load_history(sport)
+                r = build_ratings(SPORTS[sport], history, source)
+            del history
+            release_memory()
         _cache[sport] = (time.time(), r)
         logging.info("%s ratings built from %s: %d games, calibrated on %d", sport, source, r.history_games, r.trained_on)
         return r

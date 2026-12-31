@@ -61,3 +61,9 @@ python -m app.footsim.backtest --csv eng_2018-19.csv eng_2019-20.csv --test-seas
 python -m pytest sports-engine/tests
 ```
 Data: StatsBomb open data (check their licence/attribution terms before commercial use) and footballcsv.
+
+## Turning it on
+1. Engine build command: `pip install -r requirements.txt && python -m app.build_sim`. This compiles the simulator during the build, so the running engine fits 512 MB. It then switches on by itself.
+2. Backend: set `FOOTBALL_SIM_MODE` to `shadow` (recorded only) or `blend` (mixed into the predictions with weight `FOOTBALL_SIM_WEIGHT`).
+
+One match with 1,500 runs takes about 15 seconds on one full processor core, and longer on small plans. Lower `FOOTBALL_SIM_RUNS` (for example 600) if it is too slow. `FOOTBALL_SIM_ENABLED=off` on the engine turns it off.

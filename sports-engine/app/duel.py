@@ -6,6 +6,7 @@ Every parser is defensive: an unexpected shape yields no games, never an error.
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
@@ -96,25 +97,26 @@ def parse_event(ev: dict, sport: str, league_label: str) -> list[dict]:
     return out
 
 
-def fetch_games(sport: str, start: date, end: date) -> list[dict]:
+def _day_games(sport: str, day: date) -> list[dict]:
     cfg = DUEL_SPORTS[sport]
-    days, d = [], start
-    while d <= end:
-        days.append(d); d += timedelta(days=1)
+    out = []
+    for path, label in cfg.espn_paths:
+        try:
+            data = sources._get(f"{sources.ESPN}/{path}/scoreboard", {"dates": f"{day:%Y%m%d}", "limit": 300})
+        except Exception:  # noqa: BLE001
+            continue
+        for ev in data.get("events", []) or []:
+            out += parse_event(ev, sport, label)
+    return out
 
-    def one(day: date) -> list[dict]:
-        out = []
-        for path, label in cfg.espn_paths:
-            try:
-                data = sources._get(f"{sources.ESPN}/{path}/scoreboard", {"dates": f"{day:%Y%m%d}", "limit": 300})
-            except Exception:  # noqa: BLE001
-                continue
-            for ev in data.get("events", []) or []:
-                out += parse_event(ev, sport, label)
-        return out
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        results = list(ex.map(one, days))
+def _days(start: date, end: date) -> list[date]:
+    return [start + timedelta(days=i) for i in range((end - start).days + 1)]
+
+
+def fetch_games(sport: str, start: date, end: date) -> list[dict]:
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(lambda d: _day_games(sport, d), _days(start, end)))
     seen, games = set(), []
     for batch in results:
         for g in batch:
@@ -123,19 +125,28 @@ def fetch_games(sport: str, start: date, end: date) -> list[dict]:
     return games
 
 
-def load_history(sport: str, today: date | None = None) -> tuple[pd.DataFrame, str]:
-    today = today or date.today()
-    cfg = DUEL_SPORTS[sport]
-    games = fetch_games(sport, today - timedelta(days=cfg.history_days), today - timedelta(days=1))
+def _day_results(sport: str, day: date) -> list[tuple]:
+    """Only what the ratings need: (id, date, winner, loser, surface)."""
     rows = []
-    for g in games:
-        if g["status"] != "finished":
-            continue
+    for g in _day_games(sport, day):
         hs, as_ = g["home"]["score"], g["away"]["score"]
-        if hs is None or as_ is None or hs == as_:
+        if g["status"] != "finished" or hs is None or as_ is None or hs == as_:
             continue
         w, l = (g["home"]["key"], g["away"]["key"]) if hs > as_ else (g["away"]["key"], g["home"]["key"])
-        rows.append([datetime.fromisoformat(str(g["kickoff"]).replace("Z", "+00:00")).date(), w, l, g["surface"]])
+        rows.append((g["id"], datetime.fromisoformat(str(g["kickoff"]).replace("Z", "+00:00")).date(), sys.intern(str(w)), sys.intern(str(l)), g["surface"]))
+    return rows
+
+
+def load_history(sport: str, today: date | None = None) -> tuple[pd.DataFrame, str]:
+    """Each day's full ESPN reply is dropped as soon as its results are read; keeping a year of them used hundreds of MB."""
+    today = today or date.today()
+    cfg = DUEL_SPORTS[sport]
+    seen, rows = set(), []
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        for batch in ex.map(lambda d: _day_results(sport, d), _days(today - timedelta(days=cfg.history_days), today - timedelta(days=1))):
+            for gid, *row in batch:
+                if gid not in seen:
+                    seen.add(gid); rows.append(row)
     return pd.DataFrame(rows, columns=["date", "winner", "loser", "surface"]).sort_values("date"), "espn"
 
 

@@ -6,7 +6,7 @@ The fastest way is **New → Blueprint** with this repo (`render.yaml` defines b
 
 - **New → Web Service** → this repo
 - Root Directory: `sports-engine` · Runtime: Python 3
-- Build: `pip install -r requirements.txt`
+- Build: `pip install -r requirements.txt && python -m app.build_sim` (the second step prepares the football simulator)
 - Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 - Health check path: `/health`
 - Region: **the same as the backend**
