@@ -52,7 +52,8 @@ def test_ratings_learn_strong_and_weak_teams_and_calibrate():
 def test_candidates_are_consistent_probabilities():
     r = build_ratings(SPORTS["nba"], synthetic_history())
     proj = r.project("BOS", "DET")
-    odds = {"homeMoneyline": 1.3, "awayMoneyline": 3.6, "spreadHome": -9.5, "total": 224.5}
+    prices = {"spreadHomePrice": 1.91, "spreadAwayPrice": 1.91, "overPrice": 1.91, "underPrice": 1.91}
+    odds = {"homeMoneyline": 1.3, "awayMoneyline": 3.6, "spreadHome": -9.5, "total": 224.5, **prices}
     cands = candidates(SPORTS["nba"], proj, odds, "Boston Celtics", "Detroit Pistons")
     by = {c["key"]: c for c in cands}
     assert set(by) == {"ml_home", "ml_away", "spread_home", "spread_away", "over", "under"}
@@ -60,6 +61,12 @@ def test_candidates_are_consistent_probabilities():
     assert abs(by["over"]["modelProbability"] + by["under"]["modelProbability"] - 1) < 1e-6
     assert by["spread_home"]["market"] == "Boston Celtics -9.5" and by["spread_away"]["meta"]["line"] == 9.5
     assert all(c["oddsSource"] == "bookmaker" for c in cands)
+    # Without a bookmaker price, spread and total picks must be labelled as our own estimate with no value claimed.
+    no_price = {k: v for k, v in odds.items() if k not in prices}
+    unpriced = {c["key"]: c for c in candidates(SPORTS["nba"], proj, no_price, "Boston Celtics", "Detroit Pistons")}
+    for key in ("spread_home", "spread_away", "over", "under"):
+        assert unpriced[key]["oddsSource"] == "model-fair" and unpriced[key]["value"] == 0
+    assert unpriced["ml_home"]["oddsSource"] == "bookmaker"
     no_odds = candidates(SPORTS["nba"], proj, {}, "A", "B")
     assert [c["oddsSource"] for c in no_odds] == ["model-fair", "model-fair"]
 

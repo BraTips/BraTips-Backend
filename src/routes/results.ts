@@ -16,9 +16,10 @@ export const unitProfit = (p: any) => (Number.isFinite(Number(p.profit)) ? Numbe
 export function summarise(rows: any[]) {
   const won = rows.filter((p) => p.status === 'won').length, lost = rows.filter((p) => p.status === 'lost').length, voids = rows.filter((p) => p.status === 'void').length;
   const profit = rows.reduce((s, p) => s + unitProfit(p), 0);
-  const odds = rows.filter((p) => p.odds > 1);
+  // Return and average odds only make sense for picks that had a real bookmaker price.
+  const priced = rows.filter((p) => !p.unpriced), odds = priced.filter((p) => p.odds > 1);
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  return { picks: rows.length, won, lost, void: voids, winRate: won + lost ? r2((won / (won + lost)) * 100) : null, profit: r2(profit), roi: rows.length ? r2((profit / rows.length) * 100) : null, avgOdds: odds.length ? r2(odds.reduce((s, p) => s + Number(p.odds), 0) / odds.length) : null };
+  return { picks: rows.length, priced: priced.length, won, lost, void: voids, winRate: won + lost ? r2((won / (won + lost)) * 100) : null, profit: r2(profit), roi: priced.length ? r2((profit / priced.length) * 100) : null, avgOdds: odds.length ? r2(odds.reduce((s, p) => s + Number(p.odds), 0) / odds.length) : null };
 }
 
 function groupBy(rows: any[], key: (p: any) => string) {
@@ -35,7 +36,7 @@ resultsRouter.get('/results/summary', async (req, res, next) => {
     if (typeof req.query.sport === 'string' && ['football', 'nba', 'nfl', 'mlb', 'nhl', 'tennis', 'mma'].includes(req.query.sport)) {
       filter.$and = [req.query.sport === 'football' ? { $or: [{ sport: 'football' }, { sport: { $exists: false } }] } : { sport: req.query.sport }];
     }
-    const rows = await Prediction.find(filter).select('prediction odds status profit league sport resultAt updatedAt publishedAt createdAt fixture isPremium matchId')
+    const rows = await Prediction.find(filter).select('prediction odds status profit unpriced league sport resultAt updatedAt publishedAt createdAt fixture isPremium matchId')
       .populate('matchId', 'kickoff homeScore awayScore').sort({ resultAt: -1 }).limit(20000).lean();
     const month = (p: any) => new Date(p.resultAt || p.updatedAt).toISOString().slice(0, 7);
     res.json({

@@ -138,14 +138,16 @@ function parseLine(text:string){
   return match ? {side:match[1],line:Number(match[2])} : null;
 }
 
-function labelType(input:any){
+export function labelType(input:any){
   const label=typeof input==='string'?input:String(input?.label||'');
   const market=typeof input==='string'?'':String(input?.marketName||'');
   const labelOnly=normaliseText(label);
   const text=normaliseText(`${market} ${label}`);
-  const isUnsupported=/card|booking|player|shot|assist|offside|throw in|foul|save/.test(text)
+  const isUnsupported=/corner|card|booking|player|shot|assist|offside|throw in|foul|save/.test(text)
     || /half time|half-time|1st half|first half|ht ft|first goal|last goal|\b\d{1,2}-\d{1,2}\s*minutes?\b/.test(text);
   if(isUnsupported) return null;
+  // Quarter lines (2.25, 2.75) split the stake. They would be rounded to a different line, so leave them out.
+  const anyLine=parseLine(text); if(anyLine && !Number.isInteger(anyLine.line*2)) return null;
 
   if(/correct score|exact score/.test(text)){
     const score=text.match(/\b(\d+)\s*[-:]\s*(\d+)\b/);
@@ -160,13 +162,6 @@ function labelType(input:any){
   if(/clean sheet/.test(text)){
     if(/home|team 1/.test(text) && !/\bno\b/.test(labelOnly)) return 'homeCleanSheet';
     if(/away|team 2/.test(text) && !/\bno\b/.test(labelOnly)) return 'awayCleanSheet';
-  }
-
-  if(/corner/.test(text)){
-    const line=parseLine(text);
-    if(line) return `corners${line.side==='over'?'Over':'Under'}:${lineKey(line.line)}`;
-    if(/home|team 1/.test(text)) return 'cornersHome';
-    if(/away|team 2/.test(text)) return 'cornersAway';
   }
 
   if(/both teams.*score|btts/.test(text)){
@@ -208,17 +203,16 @@ function scoreProbability(mg:any, predicate:(score:ScoreCell)=>boolean){
   return sumScores(Array.isArray(mg.scores)?mg.scores:[],predicate);
 }
 
-function probabilityFor(type:string, mg:any){
+export function probabilityFor(type:string, mg:any){
   if(type==='home')return mg.home; if(type==='draw')return mg.draw; if(type==='away')return mg.away;
-  const corner=type.match(/^corners(Over|Under):(\d+(?:\.\d+)?)$/); if(corner){const line=Number(corner[2]);const over=corner[1]==='Over';const centre=8.5;const spread=Math.max(0.08,0.34-Math.abs(line-centre)*0.045);return clamp(over?0.5+spread:0.5+spread*0.82,0.08,0.92);}
-  if(type==='cornersHome'||type==='cornersAway')return 0.52;
-
   if(type==='1x')return mg.home+mg.draw; if(type==='x2')return mg.away+mg.draw; if(type==='12')return mg.home+mg.away;
   if(type==='dnbHome')return mg.home/(mg.home+mg.away||1); if(type==='dnbAway')return mg.away/(mg.home+mg.away||1);
   if(type==='btts')return mg.btts; if(type==='noBtts')return mg.noBtts;
   if(type==='homeScore')return scoreProbability(mg,x=>x.home>0); if(type==='awayScore')return scoreProbability(mg,x=>x.away>0);
   if(type==='homeCleanSheet')return scoreProbability(mg,x=>x.away===0); if(type==='awayCleanSheet')return scoreProbability(mg,x=>x.home===0);
-  const total=type.match(/^(over|under):(\d+(?:\.\d+)?)$/); if(total){const line=Number(total[2]);return scoreProbability(mg,x=>total[1]==='over'?x.home+x.away>line:x.home+x.away<line);}
+  const total=type.match(/^(over|under):(\d+(?:\.\d+)?)$/); if(total){const line=Number(total[2]);const push=scoreProbability(mg,x=>x.home+x.away===line);
+    // On a whole line, exactly that many goals refunds the bet, so it is left out (as for draw no bet).
+    return scoreProbability(mg,x=>total[1]==='over'?x.home+x.away>line:x.home+x.away<line)/((1-push)||1);}
   const team=type.match(/^(home|away)(Over|Under):(\d+(?:\.\d+)?)$/); if(team){const side=team[1],line=Number(team[3]),over=team[2]==='Over';return scoreProbability(mg,x=>over?(side==='home'?x.home:x.away)>line:(side==='home'?x.home:x.away)<line);}
   const bttsTotal=type.match(/^btts(Over|Under):(\d+(?:\.\d+)?)$/); if(bttsTotal){const line=Number(bttsTotal[2]),over=bttsTotal[1]==='Over';return scoreProbability(mg,x=>x.home>0&&x.away>0&&(over?x.home+x.away>line:x.home+x.away<line));}
   if(type==='bttsHome')return scoreProbability(mg,x=>x.home>x.away&&x.home>0&&x.away>0);
@@ -248,9 +242,6 @@ function typeLabel(type:string){
   if(type==='dnbHome') return 'Draw No Bet - Home';
   if(type==='dnbAway') return 'Draw No Bet - Away';
   if(type==='btts') return 'BTTS - Yes';
-  const corner=type.match(/^corners(Over|Under):(\d+(?:\.\d+)?)$/); if(corner) return `Corners ${corner[1]} ${corner[2]}`;
-  if(type==='cornersHome') return 'Home Corners';
-  if(type==='cornersAway') return 'Away Corners';
   if(type==='noBtts') return 'BTTS - No';
   if(type==='homeScore') return 'Home Team To Score';
   if(type==='awayScore') return 'Away Team To Score';
@@ -270,7 +261,7 @@ function typeLabel(type:string){
   return type;
 }
 
-function catalogTypes(mg:any){
+export function catalogTypes(mg:any){
   const types=new Set<string>(CORE_MARKETS);
   for(const line of TOTAL_LINES){types.add(`over:${lineKey(line)}`);types.add(`under:${lineKey(line)}`);}
   for(const line of TEAM_LINES){
@@ -278,7 +269,6 @@ function catalogTypes(mg:any){
     types.add(`awayOver:${lineKey(line)}`);types.add(`awayUnder:${lineKey(line)}`);
   }
   ['bttsHome','bttsDraw','bttsAway','bttsOver:2.5','bttsUnder:2.5'].forEach(x=>types.add(x));
-  for(const line of [7.5,8.5,9.5,10.5,11.5]){types.add(`cornersOver:${lineKey(line)}`);types.add(`cornersUnder:${lineKey(line)}`);} 
   for(const [home,away] of COMMON_SCORES) types.add(`cs:${home}-${away}`);
   return [...types].filter((type)=>probabilityFor(type,mg)>0.025);
 }

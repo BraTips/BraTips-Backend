@@ -28,6 +28,7 @@ async function call(path: string, body?: unknown): Promise<any> {
   let json: any;
   try { json = text ? JSON.parse(text) : {}; } catch { json = null; }
   if (!res.ok) {
+    if (res.status === 451) throw new PinnacleError('Pinnacle does not allow connections from the country this server is in.', 'LOCATION_BLOCKED', 451, true);
     const code = String(json?.code || `HTTP_${res.status}`);
     throw new PinnacleError(String(json?.message || `Pinnacle replied ${res.status}.`), code, res.status, [400, 401, 403, 429].includes(res.status));
   }

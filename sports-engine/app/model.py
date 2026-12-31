@@ -158,7 +158,8 @@ def candidates(cfg: SportConfig, proj: dict, odds: dict, home_name: str, away_na
         p_home = float(1 - norm.cdf((-line - margin) / cfg.margin_sd))
         p_home_elo = float(1 - norm.cdf((-line - proj["eloMargin"]) / cfg.margin_sd))
         agree = max(0.0, 1 - abs(p_home - p_home_elo) * 2)
-        sh, sa = odds.get("spreadHomePrice") or 1.91, odds.get("spreadAwayPrice") or 1.91
+        # A missing price stays missing: add() then labels the pick model-fair instead of inventing bookmaker odds.
+        sh, sa = odds.get("spreadHomePrice"), odds.get("spreadAwayPrice")
         i1, i2 = _devig(sh, sa)
         add("spread_home", f"{home_name} {line:+g}", {"type": "spread", "side": "home", "line": line}, p_home, sh, i1, agree)
         add("spread_away", f"{away_name} {-line:+g}", {"type": "spread", "side": "away", "line": -line}, 1 - p_home, sa, i2, agree)
@@ -166,7 +167,7 @@ def candidates(cfg: SportConfig, proj: dict, odds: dict, home_name: str, away_na
     total = odds.get("total")
     if total:
         p_over = float(1 - norm.cdf((total - proj["projTotal"]) / cfg.total_sd))
-        op, up = odds.get("overPrice") or 1.91, odds.get("underPrice") or 1.91
+        op, up = odds.get("overPrice"), odds.get("underPrice")
         i1, i2 = _devig(op, up)
         add("over", f"Over {total:g} {cfg.unit}", {"type": "total", "side": "over", "line": total}, p_over, op, i1, 0.7)
         add("under", f"Under {total:g} {cfg.unit}", {"type": "total", "side": "under", "line": total}, 1 - p_over, up, i2, 0.7)

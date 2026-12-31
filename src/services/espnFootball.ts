@@ -189,8 +189,8 @@ export function oddsRows(fixtureId: string, oddsBlocks: any[]) {
     push(1, 'Fulltime Result', '2', o?.awayTeamOdds?.moneyLine ?? o?.moneyline?.away?.close?.odds);
     const line = Number(o?.overUnder ?? o?.total?.over?.close?.line?.replace?.(/[ou]/i, ''));
     if (Number.isFinite(line) && line > 0) {
-      push(80, 'Goals Over/Under', `Over ${line}`, o?.overOdds ?? o?.total?.over?.close?.odds ?? -110);
-      push(80, 'Goals Over/Under', `Under ${line}`, o?.underOdds ?? o?.total?.under?.close?.odds ?? -110);
+      push(80, 'Goals Over/Under', `Over ${line}`, o?.overOdds ?? o?.total?.over?.close?.odds);
+      push(80, 'Goals Over/Under', `Under ${line}`, o?.underOdds ?? o?.total?.under?.close?.odds);
     }
   }
   return rows;

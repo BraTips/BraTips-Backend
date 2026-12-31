@@ -9,8 +9,6 @@ const round = (v: number, d = 2) => Number(v.toFixed(d));
 const MINUTE = 60000;
 /** After the lineup check (10-75 min before kickoff) has had a chance to run. */
 const OPEN_FROM = 60 * MINUTE, OPEN_UNTIL = 10 * MINUTE;
-/** espnFootball.oddsRows fills in -110 (1.909) when the total has no price, so that value cannot be trusted. */
-const PLACEHOLDER_TOTAL_ODDS = 1.909;
 
 export type Selection = { market: '1x2'; side: 'home' | 'draw' | 'away' } | { market: 'total'; side: 'over' | 'under'; line: number };
 export type Price = { odds: number; bookmaker?: string };
@@ -37,7 +35,7 @@ export function findPrice(s: Selection, rows: any[]): Price | null {
     if (!(Number(r.value) > 1)) return false;
     if (s.market === '1x2') return r.marketId === 1 && r.label === label;
     const m = String(r.label).toLowerCase().match(/^(over|under) (\d+(?:\.\d+)?)$/);
-    return r.marketId === 80 && m?.[1] === s.side && Number(m[2]) === s.line && Number(r.value) !== PLACEHOLDER_TOTAL_ODDS;
+    return r.marketId === 80 && m?.[1] === s.side && Number(m[2]) === s.line;
   }).sort((a, b) => a.value - b.value);
   return prices.length ? { odds: Number(prices[0].value), bookmaker: prices[0].bookmakerName || undefined } : null;
 }
