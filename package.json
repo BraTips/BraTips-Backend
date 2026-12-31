@@ -8,6 +8,7 @@
     "start": "node dist/server.js",
     "seed:admin": "tsx src/scripts/bootstrapAdmin.ts",
     "seed:historical": "tsx src/scripts/seedHistorical.ts",
+    "report:past-results": "node dist/scripts/reportPastResults.js",
     "test": "tsx --import ./test/setup-env.ts --test test/*.test.ts"
   },
   "dependencies": {
