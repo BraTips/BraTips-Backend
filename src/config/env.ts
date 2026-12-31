@@ -13,6 +13,8 @@ const schema = z.object({
   SPORTS_ENGINE_URL: z.string().min(1).default('http://localhost:8000'), SPORTS_ENGINE_TOKEN: z.string().optional(), SPORTS_ENABLED: z.string().default('nba,nfl,mlb,nhl,tennis,mma'), AI_TIPSTERS_ENABLED: z.string().default('true'),
   // Football match simulator (sports-engine /v1/football/*). off = not called, shadow = computed and logged only, blend = mixed into the score grid.
   FOOTBALL_SIM_MODE: z.enum(['off','shadow','blend']).default('off'), FOOTBALL_SIM_WEIGHT: z.coerce.number().min(0).max(1).default(0.35), FOOTBALL_SIM_RUNS: z.coerce.number().int().min(200).max(10000).default(1500),
+  // Hidden learning trial: learns from settled picks weekly and records what it would have said. Never changes published picks.
+  LEARNING_TRIAL: z.enum(['on','off']).default('on'),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   // Pinnacle API login for live betting. Only set these after Pinnacle approves API access.
   PINNACLE_USERNAME: z.string().optional(), PINNACLE_PASSWORD: z.string().optional(),

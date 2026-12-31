@@ -69,3 +69,10 @@ Six AI tipster accounts (`src/services/aiTipsterService.ts`): BraAI Value Hunter
 
 ## Football simulator (optional)
 An agent-based match simulator (see `sports-engine/FOOTSIM.md`) can run in `shadow` or `blend` mode via `FOOTBALL_SIM_MODE`. Default is `off`.
+
+## Learning trial (hidden)
+Every week, for each sport, `learningService.ts` learns a small correction from settled picks: how often picks win compared with what the engine claimed, whether it is too bold, and how far to lean toward the bookmaker. It needs 150 usable picks to start. Before kickoff it saves what the corrected version would have said in `LearningTrial`. **It never changes or replaces a published pick, and nothing switches on by itself.**
+
+A sport shows as ready only after 200 finished matches, when the correction had lower error in 99% of resamples. Better ratings are not the same as profit: compare the "versus bookmaker" figures too. Admin: `GET /api/v1/admin/learning/report`, `POST .../run`. Turn it off with `LEARNING_TRIAL=off`.
+
+Ideas (no code copied) came from goodingr/sports (strict release checks), cskerritt Sports Edge (blending with a baseline), georgedouzas/sports-betting (forward-in-time testing) and ruslanmv/sports-trends (one versioned model per sport).
