@@ -75,7 +75,7 @@ test('full run: bets once per match, then settles', async (t) => {
   const match: any = { _id: 'm1', externalId: 'espn:eng.1:1', status: 'scheduled', kickoff: new Date('2026-12-31T15:30:00Z'), homeScore: 0, awayScore: 0 };
   const lean = (v: any): any => { const q: any = { lean: async () => v, select: () => q, sort: () => q }; return q; };
   t.after(() => mock.restoreAll());
-  mock.method(AutoBetSettings, 'findOneAndUpdate', async () => cfg); mock.method(AutoBetSettings, 'updateOne', async () => ({}));
+  mock.method(AutoBetSettings, 'findOneAndUpdate', async () => new AutoBetSettings(cfg)); mock.method(AutoBetSettings, 'updateOne', async () => ({}));
   mock.method(Match, 'find', () => lean(match.status === 'scheduled' ? [match] : [])); mock.method(Match, 'findById', () => lean(match));
   // A daily and a weekly pick on the same match.
   mock.method(Prediction, 'find', () => lean([1, 2].map((i) => ({ _id: `p${i}`, fixture: 'A vs B', prediction: 'Home Win', odds: 2.1, oddsSource: 'bookmaker', modelScore: 52 }))));
