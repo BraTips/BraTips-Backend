@@ -97,7 +97,9 @@ def test_replay_matches_final_score():
     assert len(r["goals"]) == sum(r["final"]) or sum(r["final"]) > MAX_GOALS
 
 
-def test_http_endpoints_and_validation():
+def test_http_endpoints_and_validation(monkeypatch):
+    from app import football_routes
+    monkeypatch.setattr(football_routes, "ENABLED", True)
     c = TestClient(main.app)
     ok = c.post("/v1/football/simulate", json={"home": {"name": "H", "attack": 1.2}, "away": {"name": "A"}, "n": 200, "seed": 5})
     assert ok.status_code == 200 and "scoreGrid" in ok.json()

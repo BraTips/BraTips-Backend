@@ -14,9 +14,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
 
 from .config import SportConfig
+
+
+def norm_cdf(x: float) -> float:
+    """Standard normal CDF. Same values as scipy.stats.norm.cdf without loading scipy (about 50 MB)."""
+    return 0.5 * math.erfc(-x / math.sqrt(2.0))
 
 
 def elo_prob(diff: float) -> float:
@@ -57,7 +61,7 @@ class Ratings:
         diff = self.team_elo(home) + c.hca_elo - self.team_elo(away)
         margin = proj_home - proj_away
         p_elo = elo_prob(diff)
-        p_pts = float(norm.cdf(margin / c.margin_sd))
+        p_pts = float(norm_cdf(margin / c.margin_sd))
         raw = 0.5 * p_elo + 0.5 * p_pts
         p = raw
         if self.calibrator is not None:
@@ -155,8 +159,8 @@ def candidates(cfg: SportConfig, proj: dict, odds: dict, home_name: str, away_na
     line = odds.get("spreadHome")
     if line is not None:
         margin = proj["projMargin"]
-        p_home = float(1 - norm.cdf((-line - margin) / cfg.margin_sd))
-        p_home_elo = float(1 - norm.cdf((-line - proj["eloMargin"]) / cfg.margin_sd))
+        p_home = float(1 - norm_cdf((-line - margin) / cfg.margin_sd))
+        p_home_elo = float(1 - norm_cdf((-line - proj["eloMargin"]) / cfg.margin_sd))
         agree = max(0.0, 1 - abs(p_home - p_home_elo) * 2)
         # A missing price stays missing: add() then labels the pick model-fair instead of inventing bookmaker odds.
         sh, sa = odds.get("spreadHomePrice"), odds.get("spreadAwayPrice")
@@ -166,7 +170,7 @@ def candidates(cfg: SportConfig, proj: dict, odds: dict, home_name: str, away_na
 
     total = odds.get("total")
     if total:
-        p_over = float(1 - norm.cdf((total - proj["projTotal"]) / cfg.total_sd))
+        p_over = float(1 - norm_cdf((total - proj["projTotal"]) / cfg.total_sd))
         op, up = odds.get("overPrice"), odds.get("underPrice")
         i1, i2 = _devig(op, up)
         add("over", f"Over {total:g} {cfg.unit}", {"type": "total", "side": "over", "line": total}, p_over, op, i1, 0.7)

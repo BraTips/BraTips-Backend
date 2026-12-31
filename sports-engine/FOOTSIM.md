@@ -61,3 +61,6 @@ python -m app.footsim.backtest --csv eng_2018-19.csv eng_2019-20.csv --test-seas
 python -m pytest sports-engine/tests
 ```
 Data: StatsBomb open data (check their licence/attribution terms before commercial use) and footballcsv.
+
+## Turning it on
+The simulator is **off by default** because compiling it needs about 300 MB on top of the engine, which does not fit a 512 MB server. To use it, give the engine at least 1 GB of memory and set `FOOTBALL_SIM_ENABLED=on` on the engine, then set `FOOTBALL_SIM_MODE` on the backend. While it is off, the backend carries on without it.
