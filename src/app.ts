@@ -13,6 +13,7 @@ import { userRouter } from "./routes/user";
 import { billingRouter, billingAdminRouter, stripeWebhook, paystackWebhook } from "./routes/billing";
 import { aiAdminRouter } from "./routes/aiAdmin";
 import { footballSimAdminRouter } from "./routes/footballSimAdmin";
+import { autoBetAdminRouter } from "./routes/autoBetAdmin";
 import { adminEmailRouter } from "./routes/adminEmail";
 import { seoRouter } from "./routes/seo";
 import { matchesBoardRouter } from "./routes/matchesBoard";
@@ -47,6 +48,7 @@ app.use("/api/v1/admin/ai",aiAdminRouter);
 // Account-specific responses must never be stored or shared by a proxy/CDN or the browser.
 app.use(["/api/v1/me","/api/v1/admin","/api/v1/auth"],(_req,res,next)=>{res.set("Cache-Control","private, no-store");res.vary("Authorization");next();});
 app.use("/api/v1/admin/football-sim",footballSimAdminRouter);
+app.use("/api/v1/admin/auto-bet",autoBetAdminRouter);
 app.use("/api/v1/admin/marketing",marketingAdminRouter);
 app.use("/api/v1/admin/email",adminEmailRouter);
 app.use("/api/v1/admin/engagement",adminEngagementRouter);
